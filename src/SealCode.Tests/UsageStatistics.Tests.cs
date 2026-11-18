@@ -44,7 +44,7 @@ public sealed class UsageStatisticsTests
     {
         var statistics = new DisabledUsageStatisticsRepository();
         await statistics.RecordLoginAsync(new AdminUser("Admin"), "password", CancellationToken.None);
-        await statistics.RecordRoomAsync(Room(RoomKind.Code), CancellationToken.None);
+        await statistics.RecordRoomAsync(RoomCreatedEvent.From(Room(RoomKind.Code)), CancellationToken.None);
         Assert.False(statistics.Enabled);
         await Assert.ThrowsAsync<InvalidOperationException>(() => statistics.ReadAsync(new UsageStatisticsQuery(), CancellationToken.None));
         await Assert.ThrowsAsync<InvalidOperationException>(() => statistics.DeleteBeforeAsync(DateTimeOffset.UtcNow, CancellationToken.None));
@@ -52,7 +52,7 @@ public sealed class UsageStatisticsTests
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => statistics.RecordLoginAsync(new AdminUser("Admin"), "password", cancellation.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => statistics.RecordRoomAsync(Room(RoomKind.Code), cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => statistics.RecordRoomAsync(RoomCreatedEvent.From(Room(RoomKind.Code)), cancellation.Token));
     }
 
     [Theory]
@@ -116,8 +116,8 @@ public sealed class UsageStatisticsTests
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var statistics = new Mock<IUsageStatisticsRepository>();
         RoomId recordedId = default;
-        statistics.Setup(writer => writer.RecordRoomAsync(It.IsAny<RoomState>(), CancellationToken.None))
-            .Returns((RoomState room, CancellationToken _) => { recordedId = room.RoomId; return pending.Task; });
+        statistics.Setup(writer => writer.RecordRoomAsync(It.IsAny<RoomCreatedEvent>(), CancellationToken.None))
+            .Returns((RoomCreatedEvent room, CancellationToken _) => { recordedId = room.RoomId; return pending.Task; });
         var creator = new TrackedRoomCreator(registry, statistics.Object);
         var spec = Room(kind);
         var creation = creator.CreateAsync(spec.Name, spec.Language, spec.CreatedBy, kind, CancellationToken.None);

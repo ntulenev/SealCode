@@ -1412,7 +1412,7 @@ public sealed partial class SealCodeApiTests(SealCodeApiTests.SealCodeAppFactory
         Assert.Equal(HttpStatusCode.OK, report.StatusCode);
         Assert.Equal("no-store", report.Headers.CacheControl!.ToString());
         var payload = await report.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("ADMIN", payload.GetProperty("UserId").GetString());
+        Assert.Equal("ADMIN", ((TestUsageStatisticsRepository)factory.Services.GetRequiredService<IUsageReports>()).LastQuery!.UserId);
         Assert.Equal(50, payload.GetProperty("Offset").GetInt32());
         using var invalidPage = await client.GetAsync("/admin/statistics/data?offset=-1");
         Assert.Equal(HttpStatusCode.BadRequest, invalidPage.StatusCode);

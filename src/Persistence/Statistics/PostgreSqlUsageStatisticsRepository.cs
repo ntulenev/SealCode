@@ -29,13 +29,13 @@ public sealed class PostgreSqlUsageStatisticsRepository : IUsageStatisticsReposi
         => RecordAsync(user, provider, null, cancellationToken);
 
     /// <inheritdoc />
-    public Task RecordRoomAsync(RoomState room, CancellationToken cancellationToken)
+    public Task RecordRoomAsync(RoomCreatedEvent room, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(room);
         return RecordAsync(room.CreatedBy, null, room, cancellationToken);
     }
 
-    private async Task RecordAsync(AdminUser user, string? provider, RoomState? room, CancellationToken cancellationToken)
+    private async Task RecordAsync(AdminUser user, string? provider, RoomCreatedEvent? room, CancellationToken cancellationToken)
     {
         await using var connection = await _getDataSource().OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -47,8 +47,8 @@ public sealed class PostgreSqlUsageStatisticsRepository : IUsageStatisticsReposi
         _ = account.Parameters.AddWithValue(user.DisplayName);
         _ = await account.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("""
-            INSERT INTO statistics.events(user_id, event_type, provider, room_id, room_name, room_kind, language)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO statistics.events(user_id, event_type, provider, room_id, room_name, room_kind, language, occurred_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, coalesce($8, clock_timestamp()))
             """, connection, transaction);
         _ = command.Parameters.AddWithValue(Key(user.Name));
         _ = command.Parameters.AddWithValue(room is null ? "login" : "room");
@@ -57,12 +57,13 @@ public sealed class PostgreSqlUsageStatisticsRepository : IUsageStatisticsReposi
         {
             _ = command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text, Value = (object?)value ?? DBNull.Value });
         }
+        _ = command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.TimestampTz, Value = room is null ? DBNull.Value : room.OccurredAtUtc.ToUniversalTime() });
         _ = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<JsonElement> ReadAsync(UsageStatisticsQuery query, CancellationToken cancellationToken)
+    public async Task<UsageReport> ReadAsync(UsageStatisticsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Validate();
@@ -153,8 +154,7 @@ public sealed class PostgreSqlUsageStatisticsRepository : IUsageStatisticsReposi
         AddText(command, query.Provider);
         _ = command.Parameters.AddWithValue(query.Limit);
         var json = (string)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
-        using var document = JsonDocument.Parse(json);
-        return document.RootElement.Clone();
+        return JsonSerializer.Deserialize<UsageReport>(json) ?? throw new InvalidDataException("Missing usage report.");
     }
 
     private static void AddText(NpgsqlCommand command, string? value)

@@ -34,7 +34,7 @@ internal sealed class McpTokenAuthenticationHandler : AuthenticationHandler<Auth
         ILoggerFactory logger,
         UrlEncoder encoder,
         IOptions<ApplicationConfiguration> settings,
-        IUsageStatisticsRepository statistics)
+        IUsageEventWriter statistics)
         : base(options, logger, encoder)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -95,6 +95,6 @@ internal sealed class McpTokenAuthenticationHandler : AuthenticationHandler<Auth
         return Task.CompletedTask;
     }
 
-    private readonly IUsageStatisticsRepository _statistics;
+    private readonly IUsageEventWriter _statistics;
     private readonly ApplicationConfiguration _settings;
 }

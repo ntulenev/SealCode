@@ -140,6 +140,9 @@ internal static class ServiceCollectionExtensions
             string.IsNullOrWhiteSpace(provider.GetRequiredService<IConfiguration>().GetConnectionString("SealCode"))
                 ? new DisabledUsageStatisticsRepository()
                 : new PostgreSqlUsageStatisticsRepository(() => provider.GetRequiredService<NpgsqlDataSource>()));
+        _ = services.AddSingleton<IUsageEventWriter>(provider => provider.GetRequiredService<IUsageStatisticsRepository>());
+        _ = services.AddSingleton<IUsageRetention>(provider => provider.GetRequiredService<IUsageStatisticsRepository>());
+        _ = services.AddSingleton<IUsageReports>(provider => provider.GetRequiredService<IUsageStatisticsRepository>());
         return services;
     }
 

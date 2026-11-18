@@ -11,7 +11,7 @@ internal sealed class TrackedRoomCreator
     /// <param name="registry">The registry that publishes recorded rooms.</param>
     /// <param name="statistics">The durable activity repository.</param>
     /// <exception cref="ArgumentNullException">A required dependency is null.</exception>
-    public TrackedRoomCreator(IRoomRegistry registry, IUsageStatisticsRepository statistics)
+    public TrackedRoomCreator(IRoomRegistry registry, IUsageEventWriter statistics)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(statistics);
@@ -28,8 +28,9 @@ internal sealed class TrackedRoomCreator
     /// <returns>The created room after its usage event has been committed.</returns>
     public Task<RoomState> CreateAsync(RoomName name, RoomLanguage language, AdminUser user,
         RoomKind kind, CancellationToken cancellationToken)
-        => _registry.CreateRecordedRoomAsync(name, language, user, kind, _statistics.RecordRoomAsync, cancellationToken);
+        => _registry.CreateRecordedRoomAsync(name, language, user, kind,
+            (room, token) => _statistics.RecordRoomAsync(RoomCreatedEvent.From(room), token), cancellationToken);
 
     private readonly IRoomRegistry _registry;
-    private readonly IUsageStatisticsRepository _statistics;
+    private readonly IUsageEventWriter _statistics;
 }
