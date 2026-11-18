@@ -174,7 +174,6 @@ public sealed class RoomRegistryTests
         _ = RoomStateBuilder.Participant(room);
         var manager = new RoomManager(
             registry,
-            CreateSettings(),
             notifier.Object,
             new Mock<ILogger<RoomManager>>().Object);
         Assert.Equal(RoomDeletionResult.Deleted, await manager.DeleteRoomAsync(room.RoomId, new("admin"), request.Token));

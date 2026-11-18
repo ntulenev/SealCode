@@ -56,10 +56,13 @@ public sealed record JoinRoomResult(
     /// <param name="room">The source room state.</param>
     /// <returns>The mapped join-room result.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="room"/> is null.</exception>
-    public static JoinRoomResult From(RoomState room)
+    public static JoinRoomResult From(RoomState room) => FromSnapshot(ParticipantRoomSnapshot.From(room));
+
+    /// <summary>Maps the participant snapshot to the SignalR contract.</summary>
+    public static JoinRoomResult FromSnapshot(ParticipantRoomSnapshot room)
     {
         ArgumentNullException.ThrowIfNull(room);
-        var syncState = room.CreateYjsSyncState();
+        var syncState = room.Document;
 
         return new JoinRoomResult(
             room.Name.Value,

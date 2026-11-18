@@ -39,7 +39,7 @@ internal static class AdminEndpointFilters
         => group.AddEndpointFilter(async (invocation, next) =>
         {
             var context = invocation.HttpContext;
-            var rooms = context.RequestServices.GetRequiredService<IRoomManager>();
+            var rooms = context.RequestServices.GetRequiredService<IRoomRegistry>();
             if (!RoomId.TryParse(context.Request.RouteValues["roomId"]?.ToString(), out var id)
                 || !rooms.TryGetRoom(id, out var room))
             {

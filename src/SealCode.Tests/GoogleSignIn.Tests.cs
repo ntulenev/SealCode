@@ -97,7 +97,7 @@ public sealed class GoogleSignInTests
         Assert.Equal(HttpStatusCode.OK, adminPage.StatusCode);
         var currentUser = await client.GetFromJsonAsync<JsonElement>("/admin/me");
         Assert.Equal("person@example.org", currentUser.GetProperty("DisplayName").GetString());
-        var otherRoom = factory.Services.GetRequiredService<IRoomManager>()
+        var otherRoom = factory.Services.GetRequiredService<IRoomRegistry>()
             .CreateRoom(new RoomName("Someone else's room"), new RoomLanguage("sql"),
                 new AdminUser("google:GOOGLE-subject-1", displayName: "person@example.org"));
         var emptyRooms = await client.GetFromJsonAsync<JsonElement[]>("/admin/rooms?mine=true");
@@ -157,7 +157,7 @@ public sealed class GoogleSignInTests
         AddResponseCookie(client, login, "admin_auth");
         var user = await client.GetFromJsonAsync<JsonElement>("/admin/me");
         Assert.Equal("User123@gmail.com", user.GetProperty("DisplayName").GetString());
-        var otherRoom = factory.Services.GetRequiredService<IRoomManager>()
+        var otherRoom = factory.Services.GetRequiredService<IRoomRegistry>()
             .CreateRoom(new RoomName("Other owner's room"), new RoomLanguage("sql"), new AdminUser("other"));
         await SetAntiforgeryAsync(client);
         using var deletion = await client.DeleteAsync($"/admin/rooms/{otherRoom.RoomId.Value}");

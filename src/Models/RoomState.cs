@@ -291,13 +291,14 @@ public sealed class RoomState
     /// <param name="roomUser">The room user name.</param>
     /// <param name="maxUsers">The maximum number of users allowed in the room.</param>
     /// <exception cref="AddRoomUserException">Thrown when the room is full or the name is already in use.</exception>
-    public void AddUser(ConnectionId connectionId, RoomUser roomUser, int maxUsers)
+    public bool AddUser(ConnectionId connectionId, RoomUser roomUser, int maxUsers)
     {
         lock (_versionGuard)
         {
             EnsureOpen();
-            _membership.Add(connectionId, roomUser, maxUsers);
+            var added = _membership.Add(connectionId, roomUser, maxUsers);
             _lastActivityUtc = _timeProvider.GetUtcNow();
+            return added;
         }
     }
 

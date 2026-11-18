@@ -61,7 +61,7 @@ internal sealed class RoomMembership
     /// <param name="user">The display name to register for the connection.</param>
     /// <param name="maxUsers">The maximum number of room participants.</param>
     /// <exception cref="AddRoomUserException">Thrown when the room is full, the display name is taken, or an existing connection attempts to rename itself.</exception>
-    internal void Add(ConnectionId connection, RoomUser user, int maxUsers)
+    internal bool Add(ConnectionId connection, RoomUser user, int maxUsers)
     {
         if (_users.TryGetValue(connection, out var existing))
         {
@@ -69,7 +69,7 @@ internal sealed class RoomMembership
             {
                 throw new AddRoomUserException("Leave the room before changing display name.");
             }
-            return;
+            return false;
         }
         if (Count >= maxUsers)
         {
@@ -81,6 +81,7 @@ internal sealed class RoomMembership
         }
         _users = _users.Add(connection, user);
         PresenceRevision++;
+        return true;
     }
 
     /// <summary>

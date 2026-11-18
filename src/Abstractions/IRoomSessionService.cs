@@ -8,27 +8,20 @@ namespace Abstractions;
 /// </summary>
 public interface IRoomSessionService
 {
-    /// <summary>
-    /// Gets the room and user associated with an active participant.
-    /// </summary>
-    /// <param name="roomId">The room identifier.</param>
-    /// <param name="connection">The participant connection identifier.</param>
-    /// <param name="user">When this method returns, contains the participant name.</param>
-    /// <returns>The room containing the participant.</returns>
-    /// <exception cref="RoomNotFoundException">Thrown when the room does not exist.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the connection is not a participant.</exception>
-    RoomState GetParticipant(RoomId roomId, ConnectionId connection, out RoomUser user);
+    /// <summary>Joins the room, subscribes the transport, and captures all edits through subscription.</summary>
+    Task<ParticipantRoomSnapshot> JoinAsync(RoomId roomId, ConnectionId connection, RoomUser user, Func<Task> subscribe);
 
-    /// <summary>
-    /// Looks up a participant without rejecting non-members.
-    /// </summary>
-    /// <param name="roomId">The room identifier.</param>
-    /// <param name="connection">The connection identifier.</param>
-    /// <param name="room">The existing room.</param>
-    /// <param name="user">The participant, if found.</param>
-    /// <returns>Whether the connection belongs to the room.</returns>
-    /// <exception cref="RoomNotFoundException">Thrown when the room does not exist.</exception>
-    bool TryGetParticipant(RoomId roomId, ConnectionId connection, out RoomState room, out RoomUser user);
+    /// <summary>Leaves a room and returns its resulting presence, or null if the room was deleted.</summary>
+    RoomLeaveResult? Leave(RoomId roomId, ConnectionId connection);
+
+    /// <summary>Reads a coherent snapshot for a current participant.</summary>
+    ParticipantRoomSnapshot Snapshot(RoomId roomId, ConnectionId connection);
+
+    /// <summary>Reads the lightweight revisions for a current participant.</summary>
+    RoomRevisions Revisions(RoomId roomId, ConnectionId connection);
+
+    /// <summary>Returns the display name for presence broadcasts.</summary>
+    bool TryGetParticipant(RoomId roomId, ConnectionId connection, out RoomUser user);
 
     /// <summary>
     /// Validates, decodes and appends a Base64 document update.

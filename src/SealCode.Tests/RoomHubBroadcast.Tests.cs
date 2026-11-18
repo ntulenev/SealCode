@@ -5,7 +5,10 @@ using Logic;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Microsoft.Extensions.Options;
+
 using Models;
+using Models.Configuration;
 
 using Moq;
 
@@ -111,14 +114,14 @@ public sealed class RoomHubBroadcastTests
         return room;
     }
 
-    private static Mock<IRoomManager> Manager(RoomState room)
+    private static Mock<IRoomRegistry> Manager(RoomState room)
     {
-        var manager = new Mock<IRoomManager>();
+        var manager = new Mock<IRoomRegistry>();
         manager.Setup(m => m.TryGetRoom(room.RoomId, out room)).Returns(true);
         return manager;
     }
 
-    private static RoomHub CreateHub(RoomState room, Mock<IRoomManager> manager, Mock<IClientProxy> proxy, Mock<IGroupManager> groups)
+    private static RoomHub CreateHub(RoomState room, Mock<IRoomRegistry> manager, Mock<IClientProxy> proxy, Mock<IGroupManager> groups)
     {
         var context = new Mock<HubCallerContext>();
         context.SetupGet(c => c.ConnectionId).Returns("connection");
@@ -129,11 +132,13 @@ public sealed class RoomHubBroadcastTests
         clients.Setup(c => c.GroupExcept(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
         var languages = new Mock<ILanguageValidator>();
         languages.Setup(l => l.IsValid(It.IsAny<RoomLanguage>())).Returns(true);
-        return new RoomHub(manager.Object, new RoomSessionService(manager.Object, languages.Object), NullLogger<RoomHub>.Instance, new NoOpObserverUpdates())
+        return new RoomHub(new RoomSessionService(manager.Object, languages.Object, TestSettings()), NullLogger<RoomHub>.Instance, new NoOpObserverUpdates())
         {
             Context = context.Object,
             Clients = clients.Object,
             Groups = groups.Object
         };
     }
+    private static IOptions<ApplicationConfiguration> TestSettings()
+        => Options.Create(new ApplicationConfiguration { AdminUsers = [], Languages = [], MaxUsersPerRoom = 5 });
 }

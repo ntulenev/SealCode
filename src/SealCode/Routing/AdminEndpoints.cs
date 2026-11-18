@@ -135,13 +135,14 @@ internal static class AdminEndpoints
         {
             var adminUser = context.GetRequiredAdmin();
 
-            if (!roomManager.TryGetRoom(roomId, out var room))
+            var permission = roomManager.CanDelete(roomId, adminUser);
+            if (permission is null)
             {
                 return Results.NotFound();
             }
 
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Json(new { CanDelete = room.CanDelete(adminUser) });
+            return Results.Json(new { CanDelete = permission.Value });
         });
 
         _ = api.MapPost("/admin/rooms",
