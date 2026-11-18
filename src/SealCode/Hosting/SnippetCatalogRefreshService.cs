@@ -32,7 +32,8 @@ internal sealed class SnippetCatalogRefreshService : BackgroundService
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
-                if (!_retry.Take() && _timeProvider.GetUtcNow() < nextCheck)
+                var retryPublication = _retry.Take();
+                if (!retryPublication && _timeProvider.GetUtcNow() < nextCheck)
                 {
                     continue;
                 }
@@ -43,7 +44,10 @@ internal sealed class SnippetCatalogRefreshService : BackgroundService
                 }
                 catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
                 {
-                    _retry.Schedule();
+                    if (retryPublication)
+                    {
+                        _retry.Schedule();
+                    }
                     // Do not log database exception details, connection strings or authored content.
                     _logger.LogWarning("Snippet catalog refresh failed ({FailureType}); retaining the previous snapshot until the next check.",
                         exception.GetType().Name);
