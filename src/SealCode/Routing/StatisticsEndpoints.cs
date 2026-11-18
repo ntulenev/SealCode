@@ -20,7 +20,7 @@ internal static class StatisticsEndpoints
             {
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
-            var statistics = context.HttpContext.RequestServices.GetRequiredService<IUsageStatisticsRepository>();
+            var statistics = context.HttpContext.RequestServices.GetRequiredService<IUsageReports>();
             return statistics.Enabled
                 ? await next(context).ConfigureAwait(false)
                 : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Statistics are disabled");
@@ -28,9 +28,9 @@ internal static class StatisticsEndpoints
         _ = group.MapGet("", (IWebHostEnvironment environment) =>
             Results.File(Path.Combine(environment.ContentRootPath, "Resources", "Statistics", "index.html"), "text/html"));
         _ = group.MapGet("/data", async ([AsParameters] StatisticsRequest request,
-            IUsageStatisticsRepository repository, CancellationToken cancellationToken)
+            IUsageReports repository, CancellationToken cancellationToken)
             => Results.Json(await repository.ReadAsync(request.ToQuery(), cancellationToken).ConfigureAwait(false)));
-        _ = group.MapDelete("/data", async (DateTimeOffset before, IUsageStatisticsRepository repository,
+        _ = group.MapDelete("/data", async (DateTimeOffset before, IUsageRetention repository,
             CancellationToken cancellationToken) =>
         {
             if (before == default || before > DateTimeOffset.UtcNow)

@@ -28,7 +28,7 @@ internal sealed class AdminUserManager : IAdminUserManager
     public AdminUserManager(
         IOptions<ApplicationConfiguration> settings,
         IHttpContextAccessor accessor,
-        IUsageStatisticsRepository statistics)
+        IUsageEventWriter statistics)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(accessor);
@@ -164,7 +164,7 @@ internal sealed class AdminUserManager : IAdminUserManager
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user.PasswordHash ?? user.Password ?? "")));
 
     private static readonly string _dummyHash = new PasswordHasher<AdminUserConfiguration>().HashPassword(new() { Name = "unknown" }, Guid.NewGuid().ToString());
-    private readonly IUsageStatisticsRepository _statistics;
+    private readonly IUsageEventWriter _statistics;
     private readonly ApplicationConfiguration _settings;
     private HttpContext Context => _accessor.HttpContext
         ?? throw new InvalidOperationException("HttpContext is not available outside an HTTP request.");

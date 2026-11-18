@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 using Abstractions;
 
 using Models;
@@ -20,7 +18,7 @@ internal sealed class DisabledUsageStatisticsRepository : IUsageStatisticsReposi
     }
 
     /// <inheritdoc />
-    public Task RecordRoomAsync(RoomState room, CancellationToken cancellationToken)
+    public Task RecordRoomAsync(RoomCreatedEvent room, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(room);
         cancellationToken.ThrowIfCancellationRequested();
@@ -29,7 +27,7 @@ internal sealed class DisabledUsageStatisticsRepository : IUsageStatisticsReposi
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">Statistics are not configured.</exception>
-    public Task<JsonElement> ReadAsync(UsageStatisticsQuery query, CancellationToken cancellationToken)
+    public Task<UsageReport> ReadAsync(UsageStatisticsQuery query, CancellationToken cancellationToken)
         => throw new InvalidOperationException("Statistics are disabled.");
 
     /// <inheritdoc />

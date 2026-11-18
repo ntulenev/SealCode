@@ -36,7 +36,7 @@ internal sealed class StatisticsMcpTools
     /// <exception cref="McpException">The caller is forbidden, statistics are disabled or the query is invalid.</exception>
     [McpServerTool(Name = "get_usage_statistics", ReadOnly = true, UseStructuredContent = true),
      Description("Super admin only. Read usage totals, room-kind/language breakdown and ONE page of users (or events for userId). UTC [from,to), maximum 31 days per call; defaults to last 7 days. Page limit 1–100 (default 50), offset 0–10000; use UsersCount/EventsCount for paging. Filters: search is literal account/room text; eventType login/room; kind code/whiteboard; provider password/google/mcp; language is the initial editor code, e.g. csharp. Use Users.Id as userId for account history. No all-history export. Database reads time out after 15 seconds. Statistics must be configured.")]
-    public static async Task<JsonElement> ReadAsync(IUsageStatisticsRepository statistics, IAdminUserManager admins,
+    public static async Task<JsonElement> ReadAsync(IUsageReports statistics, IAdminUserManager admins,
         DateTimeOffset? from = null, DateTimeOffset? to = null, string? userId = null,
         int offset = 0, int limit = 50, string? search = null, string? eventType = null,
         string? kind = null, string? language = null, string? provider = null,
@@ -70,6 +70,6 @@ internal sealed class StatisticsMcpTools
         {
             throw new McpException("Invalid statistics query. Use a nonempty UTC period of at most 31 days, limit 1–100, offset 0–10000, and documented filters/sort keys.");
         }
-        return await statistics.ReadAsync(query, cancellationToken).ConfigureAwait(false);
+        return JsonSerializer.SerializeToElement(await statistics.ReadAsync(query, cancellationToken).ConfigureAwait(false));
     }
 }

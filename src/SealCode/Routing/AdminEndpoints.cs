@@ -99,7 +99,7 @@ internal static class AdminEndpoints
             return Results.Json(new { settings.Value.MaxUsersPerRoom, settings.Value.Limits, settings.Value.Observers });
         });
 
-        _ = uncachedApi.MapGet("/admin/me", (IUsageStatisticsRepository statistics, HttpContext context) =>
+        _ = uncachedApi.MapGet("/admin/me", (IUsageReports statistics, HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             var adminUser = context.GetRequiredAdmin();
