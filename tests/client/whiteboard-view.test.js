@@ -631,3 +631,22 @@ test('plain clipboard text becomes a literal text shape at the current viewport 
     assert.equal(f.map.size, size);
   } finally { undo.destroy(); f.binding.destroy(); f.doc.destroy(); }
 });
+
+test('oversized board selections preserve the clipboard and explain both limits', () => {
+  const f = fixture();
+  const data = clipboard();
+  try {
+    const shape = f.draw('rectangle');
+    data.setData('text/plain', 'previous');
+    for (const [count, text] of [[101, ''], [26, 'a'.repeat(4000)]]) {
+      f.doc.transact(() => {
+        f.map.clear();
+        for (let i = 0; i < count; i++) f.map.set(String(i), { ...shape, id: String(i), text });
+      });
+      f.host.fire('keydown', { ctrlKey: true, key: 'a' });
+      f.host.fire('copy', { clipboardData: data });
+      assert.equal(data.getData('text/plain'), 'previous');
+      assert.match(f.find(el => el.attributes.role === 'status').textContent, /100 shapes/);
+    }
+  } finally { f.binding.destroy(); f.doc.destroy(); }
+});
