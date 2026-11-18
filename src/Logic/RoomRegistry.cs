@@ -49,28 +49,57 @@ public sealed class RoomRegistry : IRoomRegistry
     {
         lock (_capacityGuard)
         {
-            if (_rooms.Count >= _limits.MaxRooms)
-            {
-                throw new RoomLimitException();
-            }
-
-            var room = new RoomState(
-                RoomId.New(),
-                name,
-                language,
-                new RoomText(string.Empty),
-                new RoomVersion(1),
-                _timeProvider.GetUtcNow(),
-                createdBy, limits: _limits, timeProvider: _timeProvider, kind: kind);
-
-            _ = ImmutableInterlocked.TryAdd(ref _rooms, room.RoomId, room);
-
-#pragma warning disable CA1873 // Avoid potentially expensive logging
-            _logger.LogInformation("Room created {RoomId} ({Name}) by {CreatedBy}", room.RoomId.Value, room.Name.Value, room.CreatedBy.Name);
-#pragma warning restore CA1873 // Avoid potentially expensive logging
-
-            return room;
+            return Publish(Prepare(name, language, createdBy, kind));
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<RoomState> CreateRecordedRoomAsync(RoomName name, RoomLanguage language, AdminUser createdBy,
+        RoomKind kind, Func<RoomState, CancellationToken, Task> record, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        RoomState room;
+        lock (_capacityGuard)
+        {
+            room = Prepare(name, language, createdBy, kind);
+            _pendingRooms++;
+        }
+        try
+        {
+            await record(room, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_capacityGuard)
+            {
+                _pendingRooms--;
+            }
+            throw;
+        }
+        lock (_capacityGuard)
+        {
+            _pendingRooms--;
+            return Publish(room);
+        }
+    }
+
+    private RoomState Prepare(RoomName name, RoomLanguage language, AdminUser createdBy, RoomKind kind)
+    {
+        if (_rooms.Count + _pendingRooms >= _limits.MaxRooms)
+        {
+            throw new RoomLimitException();
+        }
+        return new RoomState(RoomId.New(), name, language, new RoomText(string.Empty), new RoomVersion(1),
+            _timeProvider.GetUtcNow(), createdBy, limits: _limits, timeProvider: _timeProvider, kind: kind);
+    }
+
+    private RoomState Publish(RoomState room)
+    {
+        _ = ImmutableInterlocked.TryAdd(ref _rooms, room.RoomId, room);
+#pragma warning disable CA1873 // Avoid potentially expensive logging
+        _logger.LogInformation("Room created {RoomId} ({Name}) by {CreatedBy}", room.RoomId.Value, room.Name.Value, room.CreatedBy.Name);
+#pragma warning restore CA1873
+        return room;
     }
 
     /// <inheritdoc />
@@ -109,6 +138,7 @@ public sealed class RoomRegistry : IRoomRegistry
         return DeleteRoomAsync(roomId, reason, CancellationToken.None);
     }
 
+    private int _pendingRooms;
     private readonly Lock _capacityGuard = new();
     private readonly RoomLimits _limits;
     private readonly TimeProvider _timeProvider;

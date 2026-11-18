@@ -17,6 +17,10 @@ public interface IRoomRegistry
     /// <returns>The created room state.</returns>
     RoomState CreateRoom(RoomName name, RoomLanguage language, AdminUser createdBy, RoomKind kind = RoomKind.Code);
 
+    /// <summary>Reserves capacity and publishes the room only after its creation is recorded.</summary>
+    Task<RoomState> CreateRecordedRoomAsync(RoomName name, RoomLanguage language, AdminUser createdBy,
+        RoomKind kind, Func<RoomState, CancellationToken, Task> record, CancellationToken cancellationToken);
+
     /// <summary>
     /// Tries to get a room by its identifier.
     /// </summary>
