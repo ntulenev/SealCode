@@ -104,7 +104,7 @@ public sealed partial class PostgreSqlSnippetRepository : IEditableSnippetReposi
     }
 
     /// <inheritdoc />
-    public Task<bool> UpdateQuestionAsync(SnippetLanguage language, SnippetQuestion question,
+    public Task<DateTimeOffset?> UpdateQuestionAsync(SnippetLanguage language, SnippetQuestion question,
         DateTimeOffset expectedVersion, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(question);

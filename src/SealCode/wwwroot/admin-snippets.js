@@ -215,8 +215,13 @@ export function createSnippetEditor({ document, window, fetch, confirm, renderMa
       if (!response.ok || response.redirected) throw new Error('Publication could not be confirmed. Your draft remains here; reload the library to check the saved version.');
       dirty = false;
       categoryDirty = false;
-      await load(preferredLanguage, preferredNumber);
-      status.textContent = message;
+      const saved = response.status === 202 ? 'Saved. The application cache refresh is pending.' : message;
+      try {
+        await load(preferredLanguage, preferredNumber);
+        status.textContent = saved;
+      } catch {
+        status.textContent = saved + ' Reload the editor to see the saved revision.';
+      }
     } catch (error) { status.textContent = error.message; }
     finally {
       busy = false;

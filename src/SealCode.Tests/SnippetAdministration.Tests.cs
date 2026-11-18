@@ -32,7 +32,7 @@ public sealed class SnippetAdministrationTests
                 It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .Callback<SnippetLanguage, SnippetQuestion, DateTimeOffset, CancellationToken>((_, question, _, _) =>
                 snapshot = Snapshot(question, snapshot.UpdatedAt.AddSeconds(1)))
-            .ReturnsAsync(true);
+            .ReturnsAsync(DateTimeOffset.UtcNow);
         var settings = Options.Create(new ApplicationConfiguration
         {
             AdminUsers = [],
@@ -45,7 +45,7 @@ public sealed class SnippetAdministrationTests
         var root = new AdminUser("Root", true);
         var admins = new CurrentAdmin(root);
         var request = new UpdateSnippetRequest(snapshot.UpdatedAt, "New topic", "New coverage", [new("Example", "new source")]);
-        Assert.True(await editor.PublishAsync("sql", 1, request, CancellationToken.None));
+        Assert.True((await editor.PublishAsync("sql", 1, request, CancellationToken.None)).Published);
         Assert.Equal("new source", catalog.GetSnapshot(root).Categories[0].Questions[0].Markdown);
         var next = request with { ExpectedVersion = snapshot.UpdatedAt, Steps = [new("Example", "MCP source")] };
         await SnippetMcpTools.UpdateAsync(editor, admins, "sql", 1, next, CancellationToken.None);
@@ -84,12 +84,12 @@ public sealed class SnippetAdministrationTests
     {
         var repository = new Mock<IEditableSnippetRepository>();
         repository.Setup(value => value.UpdateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(),
-            It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTimeOffset?)null);
         var catalog = new Mock<ISnippetCatalog>(MockBehavior.Strict);
         var settings = Options.Create(new ApplicationConfiguration { AdminUsers = [], Languages = [] });
         var editor = new SnippetAdministration(repository.Object, catalog.Object, settings);
         var request = new UpdateSnippetRequest(DateTimeOffset.UtcNow, "Topic", "Coverage", [new("Example", "source")]);
-        Assert.False(await editor.PublishAsync("sql", 1, request, CancellationToken.None));
+        Assert.False((await editor.PublishAsync("sql", 1, request, CancellationToken.None)).Published);
         await Assert.ThrowsAsync<ArgumentException>(() => editor.PublishAsync("sql", 1,
             request with { Steps = [] }, CancellationToken.None));
         repository.Verify(value => value.UpdateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(),
@@ -136,29 +136,34 @@ public sealed class SnippetAdministrationTests
         var repository = new Mock<IEditableSnippetRepository>();
         repository.Setup(value => value.UpdateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(),
                 It.IsAny<DateTimeOffset>(), canceled.Token))
-            .Callback(canceled.Cancel).ReturnsAsync(true);
+            .Callback(canceled.Cancel).ReturnsAsync(DateTimeOffset.UtcNow);
         var catalog = new Mock<ISnippetCatalog>(MockBehavior.Strict);
         catalog.Setup(value => value.RefreshAsync(CancellationToken.None)).Returns(Task.CompletedTask);
         var settings = Options.Create(new ApplicationConfiguration { AdminUsers = [], Languages = [] });
         var editor = new SnippetAdministration(repository.Object, catalog.Object, settings);
         var request = new UpdateSnippetRequest(DateTimeOffset.UtcNow, "Topic", "Coverage", [new("Title", "Source")]);
-        Assert.True(await editor.PublishAsync("sql", 1, request, canceled.Token));
+        Assert.True((await editor.PublishAsync("sql", 1, request, canceled.Token)).Published);
         Assert.True(canceled.IsCancellationRequested);
         catalog.Verify(value => value.RefreshAsync(CancellationToken.None), Times.Once);
     }
 
     [Fact]
-    public async Task CacheFailureDoesNotReportPublicationSuccessAsync()
+    public async Task CacheFailureReturnsCommittedVersionAndSchedulesRetryAsync()
     {
         var repository = new Mock<IEditableSnippetRepository>();
         repository.Setup(value => value.UpdateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(),
-            It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
         var catalog = new Mock<ISnippetCatalog>();
         catalog.Setup(value => value.RefreshAsync(CancellationToken.None)).ThrowsAsync(new IOException("Database unavailable"));
         var settings = Options.Create(new ApplicationConfiguration { AdminUsers = [], Languages = [] });
-        var editor = new SnippetAdministration(repository.Object, catalog.Object, settings);
-        await Assert.ThrowsAsync<IOException>(() => editor.PublishAsync("sql", 1,
-            new(DateTimeOffset.UtcNow, "Topic", "Coverage", [new("Title", "Source")]), CancellationToken.None));
+        var retry = new SnippetRefreshRequest();
+        var editor = new SnippetAdministration(repository.Object, catalog.Object, settings, retry);
+        var result = await editor.PublishAsync("sql", 1,
+            new(DateTimeOffset.UtcNow, "Topic", "Coverage", [new("Title", "Source")]), CancellationToken.None);
+        Assert.True(result.Published);
+        Assert.False(result.CacheUpdated);
+        Assert.NotNull(result.Version);
+        Assert.True(retry.Take());
         await Assert.ThrowsAsync<ArgumentNullException>(() => editor.PublishAsync("sql", 1, null!, CancellationToken.None));
     }
 

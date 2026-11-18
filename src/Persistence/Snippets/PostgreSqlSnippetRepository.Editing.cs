@@ -7,7 +7,7 @@ namespace Persistence.Snippets;
 public sealed partial class PostgreSqlSnippetRepository
 {
     /// <inheritdoc />
-    public Task<bool> SaveCategoryAsync(SnippetLanguage? originalLanguage, SnippetCategory category,
+    public Task<DateTimeOffset?> SaveCategoryAsync(SnippetLanguage? originalLanguage, SnippetCategory category,
         DateTimeOffset expectedVersion, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(category);
@@ -34,7 +34,7 @@ public sealed partial class PostgreSqlSnippetRepository
     }
 
     /// <inheritdoc />
-    public Task<bool> DeleteCategoryAsync(SnippetLanguage language, DateTimeOffset expectedVersion,
+    public Task<DateTimeOffset?> DeleteCategoryAsync(SnippetLanguage language, DateTimeOffset expectedVersion,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(language.Value, nameof(language));
@@ -48,12 +48,12 @@ public sealed partial class PostgreSqlSnippetRepository
     }
 
     /// <inheritdoc />
-    public Task<bool> CreateQuestionAsync(SnippetLanguage language, SnippetQuestion question,
+    public Task<DateTimeOffset?> CreateQuestionAsync(SnippetLanguage language, SnippetQuestion question,
         DateTimeOffset expectedVersion, CancellationToken cancellationToken)
         => SaveQuestionAsync(null, null, language, question, expectedVersion, cancellationToken);
 
     /// <inheritdoc />
-    public Task<bool> RelocateQuestionAsync(SnippetLanguage originalLanguage, int originalNumber,
+    public Task<DateTimeOffset?> RelocateQuestionAsync(SnippetLanguage originalLanguage, int originalNumber,
         SnippetLanguage language, SnippetQuestion question, DateTimeOffset expectedVersion,
         CancellationToken cancellationToken)
     {
@@ -64,7 +64,7 @@ public sealed partial class PostgreSqlSnippetRepository
     }
 
     /// <inheritdoc />
-    public Task<bool> DeleteQuestionAsync(SnippetLanguage language, int number,
+    public Task<DateTimeOffset?> DeleteQuestionAsync(SnippetLanguage language, int number,
         DateTimeOffset expectedVersion, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(language.Value, nameof(language));
@@ -79,7 +79,7 @@ public sealed partial class PostgreSqlSnippetRepository
         }, cancellationToken);
     }
 
-    private Task<bool> SaveQuestionAsync(SnippetLanguage? originalLanguage, int? originalNumber,
+    private Task<DateTimeOffset?> SaveQuestionAsync(SnippetLanguage? originalLanguage, int? originalNumber,
         SnippetLanguage language, SnippetQuestion question, DateTimeOffset expectedVersion,
         CancellationToken cancellationToken)
     {
@@ -137,7 +137,7 @@ public sealed partial class PostgreSqlSnippetRepository
         }, cancellationToken);
     }
 
-    private async Task<bool> MutateAsync(DateTimeOffset expectedVersion,
+    private async Task<DateTimeOffset?> MutateAsync(DateTimeOffset expectedVersion,
         Func<NpgsqlConnection, NpgsqlTransaction, Task<bool>> write, CancellationToken cancellationToken)
     {
         await using var connection = await _getDataSource().OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -149,9 +149,10 @@ public sealed partial class PostgreSqlSnippetRepository
         if (observed is not DateTime timestamp || new DateTimeOffset(timestamp) != expectedVersion
             || !await write(connection, transaction).ConfigureAwait(false))
         {
-            return false;
+            return null;
         }
+        var savedAt = (DateTime)(await version.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return new DateTimeOffset(savedAt);
     }
 }

@@ -41,19 +41,20 @@ internal sealed class SnippetMcpTools
     /// <returns>Publication confirmation after cache refresh.</returns>
     /// <exception cref="McpException">The caller is forbidden, input is invalid or the revision is stale.</exception>
     [McpServerTool(Name = "update_snippet", Destructive = true, UseStructuredContent = true),
-     Description("Super admin only. Publish a complete existing question (topic, description and all ordered examples). Optional request.targetLanguage and request.targetNumber move or renumber the question without overwriting a destination. Use ExpectedVersion from list_snippets. Concurrent edits are rejected. Refreshes the application cache immediately.")]
+     Description("Super admin only. Publish a complete existing question (topic, description and all ordered examples). Optional request.targetLanguage and request.targetNumber move or renumber the question without overwriting a destination. Use ExpectedVersion from list_snippets. Concurrent edits are rejected. Returns the committed version and cache refresh status.")]
     public static async Task<SnippetPublicationResponse> UpdateAsync(SnippetAdministration editor, IAdminUserManager admins,
         string language, int number, UpdateSnippetRequest request, CancellationToken cancellationToken)
     {
         EnsureAccess(editor, admins);
         try
         {
-            if (!await editor.PublishAsync(language, number, request, cancellationToken).ConfigureAwait(false))
+            var result = await editor.PublishAsync(language, number, request, cancellationToken).ConfigureAwait(false);
+            if (!result.Published)
             {
                 throw new McpException("Catalog changed, source missing or destination occupied. Read list_snippets again before publishing.");
             }
 
-            return new(true);
+            return result;
         }
         catch (ArgumentException)
         {
@@ -119,16 +120,17 @@ internal sealed class SnippetMcpTools
         => ApplyAsync(editor, admins, () => editor.DeleteQuestionAsync(language, number, expectedVersion, cancellationToken));
 
     private static async Task<SnippetPublicationResponse> ApplyAsync(SnippetAdministration editor,
-        IAdminUserManager admins, Func<Task<bool>> write)
+        IAdminUserManager admins, Func<Task<SnippetPublicationResponse>> write)
     {
         EnsureAccess(editor, admins);
         try
         {
-            if (!await write().ConfigureAwait(false))
+            var result = await write().ConfigureAwait(false);
+            if (!result.Published)
             {
                 throw new McpException("Catalog changed, source missing or destination occupied. Read list_snippets again.");
             }
-            return new(true);
+            return result;
         }
         catch (ArgumentException)
         {

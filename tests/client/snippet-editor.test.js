@@ -287,3 +287,14 @@ test('unsaved category metadata prevents accidental question publication and nav
   assert.equal(e.categoryTitle.value, 'Unsaved title');
   assert.equal(calls.filter(call => call.options?.method === 'POST').length, 0);
 });
+
+test('committed changes retain their confirmation when the cache and editor reload are unavailable', async () => {
+  let reads = 0;
+  const { elements, review, submit } = await fixture({
+    get: async () => ++reads === 1 ? { ok: true, json: async () => library() } : { ok: false },
+    post: async () => ({ ok: true, status: 202 })
+  });
+  await review();
+  await submit();
+  assert.match(elements.editStatus.textContent, /Saved.*refresh is pending.*Reload/);
+});
