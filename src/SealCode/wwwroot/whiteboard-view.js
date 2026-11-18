@@ -1,7 +1,7 @@
 import { isCopyShortcut, isPasteShortcut } from './keyboard-shortcuts.js';
 import { layoutText } from './whiteboard-text.js';
 import { createShapeElement } from './whiteboard-shape.js';
-import { parseWhiteboardClipboard } from './whiteboard-clipboard.js';
+import { maxClipboardCharacters, maxClipboardShapes, parseWhiteboardClipboard } from './whiteboard-clipboard.js';
 import { bindWhiteboard, bounds, isShape, normalizeShape, shapeTypes } from './whiteboard-model.js';
 import { truncateName } from './presence-ui.js';
 
@@ -483,11 +483,19 @@ export function createWhiteboardView(host) {
     return target instanceof win.HTMLTextAreaElement || target instanceof win.HTMLInputElement ||
       !!/** @type {HTMLElement | null} */ (target)?.isContentEditable;
   }
-  function copyContent() {
+  /** @param {Event} event */
+  function copyContent(event) {
     if (gesture) return null;
     const shapes = selectedShapes();
     if (!shapes.length) return null;
-    return JSON.stringify({ format: 'sealcode-whiteboard', version: 1, shapes });
+    const content = shapes.length <= maxClipboardShapes
+      ? JSON.stringify({ format: 'sealcode-whiteboard', version: 1, shapes }) : null;
+    if (!content || content.length > maxClipboardCharacters) {
+      clipboardStatus.textContent = `Select fewer shapes. Copy supports up to ${maxClipboardShapes} shapes and ${maxClipboardCharacters} characters.`;
+      event.preventDefault();
+      return null;
+    }
+    return content;
   }
   /** @param {string} content */
   function copied(content) {
@@ -533,7 +541,7 @@ export function createWhiteboardView(host) {
   // Keep native clipboard events for standard shortcuts, context menus and text editing.
   host.addEventListener('copy', (event) => {
     if (isTextTarget(event.target) || !event.clipboardData) return;
-    const content = copyContent();
+    const content = copyContent(event);
     if (!content) return;
     event.clipboardData.setData('text/plain', content);
     event.preventDefault();
@@ -556,7 +564,7 @@ export function createWhiteboardView(host) {
       if (gesture || event.repeat) return;
       const sourceBinding = binding;
       if (isCopyShortcut(event)) {
-        const content = copyContent();
+        const content = copyContent(event);
         if (!content) return;
         event.preventDefault();
         void (async () => {
