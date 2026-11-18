@@ -96,11 +96,11 @@ public sealed class SnippetAdministrationEndpointsTests
         using var factory = new EditorFactory();
         using var http = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         await LoginAsync(http, "Root");
-        factory.Repository.Setup(value => value.SaveCategoryAsync(It.IsAny<SnippetLanguage?>(), It.IsAny<SnippetCategory>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        factory.Repository.Setup(value => value.CreateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        factory.Repository.Setup(value => value.RelocateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<int>(), It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        factory.Repository.Setup(value => value.DeleteQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        factory.Repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        factory.Repository.Setup(value => value.SaveCategoryAsync(It.IsAny<SnippetLanguage?>(), It.IsAny<SnippetCategory>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
+        factory.Repository.Setup(value => value.CreateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
+        factory.Repository.Setup(value => value.RelocateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<int>(), It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
+        factory.Repository.Setup(value => value.DeleteQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
+        factory.Repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
         var changes = new (string Path, object Payload)[]
         {
             ("categories", new SaveSnippetCategoryRequest(factory.Version, "sql", "SQL", -5, "general")),
@@ -117,7 +117,7 @@ public sealed class SnippetAdministrationEndpointsTests
         factory.Repository.Verify(value => value.LoadIfChangedAsync(It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Exactly(6));
         factory.Repository.Verify(value => value.RelocateQuestionAsync(new("general"), 1, new("sql"),
             It.Is<SnippetQuestion>(question => question.Number == 7), factory.Version, It.IsAny<CancellationToken>()), Times.Once);
-        factory.Repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        factory.Repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTimeOffset?)null);
         using var conflict = await http.PostAsJsonAsync("/admin/snippets/manage/categories/general/delete", new SnippetVersionRequest(factory.Version));
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         using var invalidCategory = await http.PostAsJsonAsync("/admin/snippets/manage/categories", new SaveSnippetCategoryRequest(factory.Version, "bad/key", "Title"));
@@ -162,12 +162,12 @@ public sealed class SnippetAdministrationEndpointsTests
                 {
                     if (version != Version)
                     {
-                        return Task.FromResult(false);
+                        return Task.FromResult<DateTimeOffset?>(null);
                     }
 
                     _question = question;
                     Version = Version.AddSeconds(1);
-                    return Task.FromResult(true);
+                    return Task.FromResult<DateTimeOffset?>(Version);
                 });
         }
 

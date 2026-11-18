@@ -63,12 +63,11 @@ internal static class SnippetAdministrationEndpoints
             MutationResult(await editor.DeleteQuestionAsync(language, number, request.ExpectedVersion, cancellationToken).ConfigureAwait(false)));
         _ = group.MapPost("/{language}/{number:int}", async (string language, int number,
             UpdateSnippetRequest request, SnippetAdministration editor, CancellationToken cancellationToken) =>
-            await editor.PublishAsync(language, number, request, cancellationToken).ConfigureAwait(false)
-                ? Results.Ok()
-                : Conflict());
+            MutationResult(await editor.PublishAsync(language, number, request, cancellationToken).ConfigureAwait(false)));
     }
 
-    private static IResult MutationResult(bool saved) => saved ? Results.Ok() : Conflict();
+    private static IResult MutationResult(SnippetPublicationResponse result)
+        => result.Published ? Results.Json(result, statusCode: result.CacheUpdated ? 200 : 202) : Conflict();
 
     private static IResult Conflict() => Results.Conflict(new
     {

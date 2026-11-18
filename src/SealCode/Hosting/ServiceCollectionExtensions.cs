@@ -183,6 +183,7 @@ internal static class ServiceCollectionExtensions
             return new FileSnippetRepository(Path.Combine(environment.ContentRootPath, "Resources", "Snippets"));
         });
         _ = services.AddSingleton<ISnippetCatalog, SnippetCatalog>();
+        _ = services.AddSingleton<SnippetRefreshRequest>();
         _ = services.AddSingleton<SnippetAdministration>();
         _ = services.AddHostedService<SnippetCatalogStartupService>();
         _ = services.AddHostedService<SnippetCatalogRefreshService>();

@@ -401,12 +401,12 @@ public sealed class AdminMcpTests
             {
                 if (expected != revision)
                 {
-                    return Task.FromResult(false);
+                    return Task.FromResult<DateTimeOffset?>(null);
                 }
 
                 question = edited;
                 revision = revision.AddSeconds(1);
-                return Task.FromResult(true);
+                return Task.FromResult<DateTimeOffset?>(revision);
             });
         using var baseFactory = CreateFactory();
         using var factory = baseFactory.WithWebHostBuilder(builder =>
@@ -444,10 +444,10 @@ public sealed class AdminMcpTests
         Assert.True(invalid.IsError);
         Assert.Contains("Invalid snippet revision", invalid.Content.OfType<TextContentBlock>().Single().Text, StringComparison.Ordinal);
 
-        repository.Setup(value => value.SaveCategoryAsync(It.IsAny<SnippetLanguage?>(), It.IsAny<SnippetCategory>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        repository.Setup(value => value.CreateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        repository.Setup(value => value.DeleteQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        repository.Setup(value => value.SaveCategoryAsync(It.IsAny<SnippetLanguage?>(), It.IsAny<SnippetCategory>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
+        repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
+        repository.Setup(value => value.CreateQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<SnippetQuestion>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
+        repository.Setup(value => value.DeleteQuestionAsync(It.IsAny<SnippetLanguage>(), It.IsAny<int>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(DateTimeOffset.UtcNow);
         var changes = new (string Tool, Dictionary<string, object?> Args)[]
         {
             ("save_snippet_category", new() { ["request"] = new { ExpectedVersion = revision, Language = "general", Title = "Renamed", OriginalLanguage = "general", SortOrder = -10 } }),
@@ -462,7 +462,7 @@ public sealed class AdminMcpTests
         }
         changes[0].Args["request"] = new { ExpectedVersion = revision, Language = "invalid/key", Title = "Title" };
         Assert.True((await root.CallToolAsync("save_snippet_category", changes[0].Args)).IsError);
-        repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        repository.Setup(value => value.DeleteCategoryAsync(It.IsAny<SnippetLanguage>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync((DateTimeOffset?)null);
         Assert.True((await root.CallToolAsync("delete_snippet_category", changes[1].Args)).IsError);
 
     }

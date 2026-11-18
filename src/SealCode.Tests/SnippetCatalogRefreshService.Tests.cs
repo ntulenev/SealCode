@@ -172,6 +172,28 @@ public sealed class SnippetCatalogRefreshServiceTests
         catalog.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task CommittedWritesRetryOnNextShortTick()
+    {
+        var clock = new FakeTimeProvider();
+        var observed = new ObservedClock(clock);
+        var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var catalog = new Mock<ISnippetCatalog>();
+        catalog.Setup(value => value.RefreshAsync(It.IsAny<CancellationToken>()))
+            .Returns(() => { retried.TrySetResult(); return Task.CompletedTask; });
+        var retry = new SnippetRefreshRequest();
+        using var worker = new SnippetCatalogRefreshService(catalog.Object, observed,
+            NullLogger<SnippetCatalogRefreshService>.Instance, retry);
+        await worker.StartAsync(CancellationToken.None);
+        await observed.TimerCreated.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        retry.Schedule();
+        retry.Schedule();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        await retried.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await worker.StopAsync(CancellationToken.None);
+        catalog.Verify(value => value.RefreshAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private sealed class WarningLogger(ChannelWriter<bool> warnings) : ILogger<SnippetCatalogRefreshService>
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

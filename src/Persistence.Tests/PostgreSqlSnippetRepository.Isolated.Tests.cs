@@ -189,13 +189,15 @@ public sealed class PostgreSqlSnippetRepositoryIsolatedTests
             var question = new Models.Snippets.SnippetQuestion(1, "Edited topic", "Edited description",
                 [new Models.Snippets.SnippetStep(1, "First", "  SELECT 'quoted';\n"),
                  new Models.Snippets.SnippetStep(2, "Next", "SELECT 20;")]);
-            Assert.True(await repository.UpdateQuestionAsync(new("sql"), question, original.UpdatedAt, CancellationToken.None));
+            var savedVersion = await repository.UpdateQuestionAsync(new("sql"), question, original.UpdatedAt, CancellationToken.None);
+            Assert.NotNull(savedVersion);
             var updated = (await repository.LoadIfChangedAsync(original.UpdatedAt, CancellationToken.None))!;
             var saved = updated.Library.Categories[1].Questions[0];
+            Assert.Equal(updated!.UpdatedAt, savedVersion);
             Assert.Equal("Edited topic", saved.Topic);
             Assert.Equal("  SELECT 'quoted';\n", saved.Markdown);
             Assert.Equal("SELECT 20;", saved.Steps[1].Markdown);
-            Assert.False(await repository.UpdateQuestionAsync(new("sql"), question, original.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.UpdateQuestionAsync(new("sql"), question, original.UpdatedAt, CancellationToken.None));
             Assert.Null(await repository.LoadIfChangedAsync(updated.UpdatedAt, CancellationToken.None));
             // A failing follow-up must roll back the first-example update and trigger revision too.
             await ExecuteAsync(source, "ALTER TABLE snippets.question_steps ADD CONSTRAINT test_reject CHECK (markdown <> 'reject')");
@@ -206,7 +208,7 @@ public sealed class PostgreSqlSnippetRepositoryIsolatedTests
                 new("sql"), invalid, updated.UpdatedAt, CancellationToken.None));
             Assert.Null(await repository.LoadIfChangedAsync(updated.UpdatedAt, CancellationToken.None));
             var single = new Models.Snippets.SnippetQuestion(1, "Single", "Coverage", "SELECT 99;");
-            Assert.True(await repository.UpdateQuestionAsync(new("sql"), single, updated.UpdatedAt, CancellationToken.None));
+            Assert.NotNull(await repository.UpdateQuestionAsync(new("sql"), single, updated.UpdatedAt, CancellationToken.None));
             var final = await repository.LoadAsync(CancellationToken.None);
             Assert.Single(final.Categories[1].Questions[0].Steps);
             Assert.Equal("SELECT 2;", final.Categories[1].Questions[1].Markdown);
@@ -221,9 +223,9 @@ public sealed class PostgreSqlSnippetRepositoryIsolatedTests
             await SeedAsync(source);
             var repository = new PostgreSqlSnippetRepository(source);
             var original = (await repository.LoadIfChangedAsync(null, CancellationToken.None))!;
-            Assert.False(await repository.UpdateQuestionAsync(new("sql"), new(999, "Missing", "Coverage", "Source"),
+            Assert.Null(await repository.UpdateQuestionAsync(new("sql"), new(999, "Missing", "Coverage", "Source"),
                 original.UpdatedAt, CancellationToken.None));
-            Assert.False(await repository.UpdateQuestionAsync(new("missing"), new(1, "Missing", "Coverage", "Source"),
+            Assert.Null(await repository.UpdateQuestionAsync(new("missing"), new(1, "Missing", "Coverage", "Source"),
                 original.UpdatedAt, CancellationToken.None));
             Assert.Null(await repository.LoadIfChangedAsync(original.UpdatedAt, CancellationToken.None));
             using var canceled = new CancellationTokenSource();
@@ -234,14 +236,14 @@ public sealed class PostgreSqlSnippetRepositoryIsolatedTests
             var results = await Task.WhenAll(
                 repository.UpdateQuestionAsync(new("sql"), new(1, "Writer one", "Coverage", "First"), original.UpdatedAt, CancellationToken.None),
                 repository.UpdateQuestionAsync(new("sql"), new(1, "Writer two", "Coverage", "Second"), original.UpdatedAt, CancellationToken.None));
-            Assert.Single(results, saved => saved);
+            Assert.Single(results, saved => saved.HasValue);
             var changed = await repository.LoadAsync(CancellationToken.None);
-            Assert.Equal(results[0] ? "First" : "Second", changed.Categories[1].Questions[0].Markdown);
+            Assert.Equal(results[0].HasValue ? "First" : "Second", changed.Categories[1].Questions[0].Markdown);
             await ExecuteAsync(source, "DELETE FROM snippets.catalog_state");
-            Assert.False(await repository.UpdateQuestionAsync(new("sql"), new(1, "Must not write", "Coverage", "Source"),
+            Assert.Null(await repository.UpdateQuestionAsync(new("sql"), new(1, "Must not write", "Coverage", "Source"),
                 original.UpdatedAt, CancellationToken.None));
             await using var persisted = source.CreateCommand("SELECT markdown FROM snippets.questions WHERE language = 'sql' AND number = 1");
-            Assert.Equal(results[0] ? "First" : "Second", await persisted.ExecuteScalarAsync());
+            Assert.Equal(results[0].HasValue ? "First" : "Second", await persisted.ExecuteScalarAsync());
         });
     }
 
@@ -267,57 +269,57 @@ public sealed class PostgreSqlSnippetRepositoryIsolatedTests
             }
             var snapshot = await SnapshotAsync();
             var sql = new Models.Snippets.SnippetCategory(new("sql"), "SQL questions", [], 10);
-            Assert.True(await repository.SaveCategoryAsync(null, sql, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.NotNull(await repository.SaveCategoryAsync(null, sql, snapshot.UpdatedAt, CancellationToken.None));
             snapshot = await SnapshotAsync();
             Assert.Empty(Assert.Single(snapshot.Library.Categories).Questions);
             Assert.Equal(10, snapshot.Library.Categories[0].SortOrder);
-            Assert.False(await repository.SaveCategoryAsync(null, sql, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.SaveCategoryAsync(null, sql, snapshot.UpdatedAt, CancellationToken.None));
             Assert.Null(await repository.LoadIfChangedAsync(snapshot.UpdatedAt, CancellationToken.None));
             var question = new Models.Snippets.SnippetQuestion(1, "Topic", "Coverage",
                 [new Models.Snippets.SnippetStep(1, "Original", "SELECT 1;"), new Models.Snippets.SnippetStep(2, "Next", "SELECT 2;")]);
-            Assert.True(await repository.CreateQuestionAsync(new("sql"), question, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.NotNull(await repository.CreateQuestionAsync(new("sql"), question, snapshot.UpdatedAt, CancellationToken.None));
             snapshot = await SnapshotAsync();
-            Assert.False(await repository.CreateQuestionAsync(new("sql"), question, snapshot.UpdatedAt, CancellationToken.None));
-            Assert.False(await repository.CreateQuestionAsync(new("missing"), question, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.CreateQuestionAsync(new("sql"), question, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.CreateQuestionAsync(new("missing"), question, snapshot.UpdatedAt, CancellationToken.None));
             Assert.Null(await repository.LoadIfChangedAsync(snapshot.UpdatedAt, CancellationToken.None));
-            Assert.True(await repository.SaveCategoryAsync(new("sql"), new(new("csharp"), "Renamed", [], -10),
+            Assert.NotNull(await repository.SaveCategoryAsync(new("sql"), new(new("csharp"), "Renamed", [], -10),
                 snapshot.UpdatedAt, CancellationToken.None));
             snapshot = await SnapshotAsync();
             var renamed = Assert.Single(snapshot.Library.Categories);
             Assert.Equal("csharp", renamed.Language.Value);
             Assert.Equal("Renamed", renamed.Title);
             Assert.Equal(2, Assert.Single(renamed.Questions).Steps.Count);
-            Assert.True(await repository.SaveCategoryAsync(null, new(new("general"), "General", [], -20),
+            Assert.NotNull(await repository.SaveCategoryAsync(null, new(new("general"), "General", [], -20),
                 snapshot.UpdatedAt, CancellationToken.None));
             snapshot = await SnapshotAsync();
             Assert.Equal(["general", "csharp"], snapshot.Library.Categories.Select(category => category.Language.Value));
             var moved = new Models.Snippets.SnippetQuestion(7, "Moved topic", "Coverage", question.Steps);
-            Assert.True(await repository.RelocateQuestionAsync(new("csharp"), 1, new("general"), moved,
+            Assert.NotNull(await repository.RelocateQuestionAsync(new("csharp"), 1, new("general"), moved,
                 snapshot.UpdatedAt, CancellationToken.None));
             snapshot = await SnapshotAsync();
             Assert.Empty(snapshot.Library.Categories[1].Questions);
             Assert.Equal(7, Assert.Single(snapshot.Library.Categories[0].Questions).Number);
             Assert.Equal(2, snapshot.Library.Categories[0].Questions[0].Steps.Count);
-            Assert.False(await repository.SaveCategoryAsync(new("csharp"), new(new("general"), "Collision", []), snapshot.UpdatedAt, CancellationToken.None));
-            Assert.False(await repository.SaveCategoryAsync(new("missing"), sql, snapshot.UpdatedAt, CancellationToken.None));
-            Assert.False(await repository.RelocateQuestionAsync(new("general"), 7, new("missing"), moved, snapshot.UpdatedAt, CancellationToken.None));
-            Assert.True(await repository.CreateQuestionAsync(new("general"), new(8, "Other", "Coverage", "Other source"), snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.SaveCategoryAsync(new("csharp"), new(new("general"), "Collision", []), snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.SaveCategoryAsync(new("missing"), sql, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.RelocateQuestionAsync(new("general"), 7, new("missing"), moved, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.NotNull(await repository.CreateQuestionAsync(new("general"), new(8, "Other", "Coverage", "Other source"), snapshot.UpdatedAt, CancellationToken.None));
             snapshot = await SnapshotAsync();
-            Assert.False(await repository.RelocateQuestionAsync(new("general"), 7, new("general"), new(8, "Collision", "Coverage", "Source"), snapshot.UpdatedAt, CancellationToken.None));
-            Assert.False(await repository.DeleteQuestionAsync(new("general"), 99, snapshot.UpdatedAt, CancellationToken.None));
-            Assert.False(await repository.DeleteCategoryAsync(new("missing"), snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.RelocateQuestionAsync(new("general"), 7, new("general"), new(8, "Collision", "Coverage", "Source"), snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.DeleteQuestionAsync(new("general"), 99, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.DeleteCategoryAsync(new("missing"), snapshot.UpdatedAt, CancellationToken.None));
             Assert.Null(await repository.LoadIfChangedAsync(snapshot.UpdatedAt, CancellationToken.None));
             var stale = snapshot.UpdatedAt;
-            Assert.True(await repository.DeleteQuestionAsync(new("general"), 7, snapshot.UpdatedAt, CancellationToken.None));
-            Assert.False(await repository.DeleteCategoryAsync(new("general"), stale, CancellationToken.None));
+            Assert.NotNull(await repository.DeleteQuestionAsync(new("general"), 7, snapshot.UpdatedAt, CancellationToken.None));
+            Assert.Null(await repository.DeleteCategoryAsync(new("general"), stale, CancellationToken.None));
             snapshot = await SnapshotAsync();
             Assert.Equal(8, Assert.Single(snapshot.Library.Categories[0].Questions).Number);
-            Assert.True(await repository.DeleteCategoryAsync(new("general"), snapshot.UpdatedAt, CancellationToken.None));
+            Assert.NotNull(await repository.DeleteCategoryAsync(new("general"), snapshot.UpdatedAt, CancellationToken.None));
             snapshot = await SnapshotAsync();
             Assert.Equal("csharp", Assert.Single(snapshot.Library.Categories).Language.Value);
             await using var count = source.CreateCommand("SELECT count(*) FROM snippets.question_steps");
             Assert.Equal(0L, await count.ExecuteScalarAsync());
-            Assert.True(await repository.DeleteCategoryAsync(new("csharp"), snapshot.UpdatedAt, CancellationToken.None));
+            Assert.NotNull(await repository.DeleteCategoryAsync(new("csharp"), snapshot.UpdatedAt, CancellationToken.None));
             Assert.Empty((await SnapshotAsync()).Library.Categories);
         });
     }

@@ -18,13 +18,15 @@ internal sealed class SnippetAdministration
     /// <param name="repository">The selected snippet repository.</param>
     /// <param name="catalog">The application catalog refreshed after each commit.</param>
     /// <param name="settings">The validated deployment configuration.</param>
+    /// <param name="retry">Coalesces requests to retry refreshing a committed revision.</param>
     /// <exception cref="ArgumentNullException">A required dependency is null.</exception>
     public SnippetAdministration(ISnippetRepository repository, ISnippetCatalog catalog,
-        IOptions<ApplicationConfiguration> settings)
+        IOptions<ApplicationConfiguration> settings, SnippetRefreshRequest? retry = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(settings);
+        _retry = retry ?? new();
         _repository = repository;
         _catalog = catalog;
         _settings = settings.Value.Snippets;
@@ -54,7 +56,7 @@ internal sealed class SnippetAdministration
     /// <param name="cancellationToken">Cancels the transaction before commit.</param>
     /// <returns>False when another editor changed the catalog or the question was removed.</returns>
     /// <exception cref="ArgumentException">The authored revision is invalid.</exception>
-    public async Task<bool> PublishAsync(string language, int number, UpdateSnippetRequest request,
+    public async Task<SnippetPublicationResponse> PublishAsync(string language, int number, UpdateSnippetRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -71,7 +73,7 @@ internal sealed class SnippetAdministration
     /// <param name="request">The metadata, original key and expected revision.</param>
     /// <param name="cancellationToken">Cancels writes before commit.</param>
     /// <returns>False for a missing category, occupied key or stale revision.</returns>
-    public Task<bool> SaveCategoryAsync(SaveSnippetCategoryRequest request, CancellationToken cancellationToken)
+    public Task<SnippetPublicationResponse> SaveCategoryAsync(SaveSnippetCategoryRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var category = request.ToCategory();
@@ -85,7 +87,7 @@ internal sealed class SnippetAdministration
     /// <param name="expectedVersion">The observed catalog revision.</param>
     /// <param name="cancellationToken">Cancels writes before commit.</param>
     /// <returns>False for a missing category or stale revision.</returns>
-    public Task<bool> DeleteCategoryAsync(string language, DateTimeOffset expectedVersion,
+    public Task<SnippetPublicationResponse> DeleteCategoryAsync(string language, DateTimeOffset expectedVersion,
         CancellationToken cancellationToken)
         => RefreshAfterWriteAsync(Writer.DeleteCategoryAsync(new(language), expectedVersion, cancellationToken));
 
@@ -95,7 +97,7 @@ internal sealed class SnippetAdministration
     /// <param name="request">The complete authored question and expected revision.</param>
     /// <param name="cancellationToken">Cancels writes before commit.</param>
     /// <returns>False for a missing category, occupied number or stale revision.</returns>
-    public Task<bool> CreateQuestionAsync(string language, int number, UpdateSnippetRequest request,
+    public Task<SnippetPublicationResponse> CreateQuestionAsync(string language, int number, UpdateSnippetRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -113,24 +115,33 @@ internal sealed class SnippetAdministration
     /// <param name="expectedVersion">The observed catalog revision.</param>
     /// <param name="cancellationToken">Cancels writes before commit.</param>
     /// <returns>False for a missing question or stale revision.</returns>
-    public Task<bool> DeleteQuestionAsync(string language, int number, DateTimeOffset expectedVersion,
+    public Task<SnippetPublicationResponse> DeleteQuestionAsync(string language, int number, DateTimeOffset expectedVersion,
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(number);
         return RefreshAfterWriteAsync(Writer.DeleteQuestionAsync(new(language), number, expectedVersion, cancellationToken));
     }
 
-    private async Task<bool> RefreshAfterWriteAsync(Task<bool> write)
+    private async Task<SnippetPublicationResponse> RefreshAfterWriteAsync(Task<DateTimeOffset?> write)
     {
         var saved = await write.ConfigureAwait(false);
-        if (saved)
+        if (saved is null)
         {
-            // A disconnected editor must not cancel cache publication after the database commit.
-            await _catalog.RefreshAsync(CancellationToken.None).ConfigureAwait(false);
+            return new(false, null, false);
         }
-        return saved;
+        try
+        {
+            await _catalog.RefreshAsync(CancellationToken.None).ConfigureAwait(false);
+            return new(true, saved, true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _retry.Schedule();
+            return new(true, saved, false);
+        }
     }
 
+    private readonly SnippetRefreshRequest _retry;
     private IEditableSnippetRepository Writer => (IEditableSnippetRepository)_repository;
 
     private readonly ISnippetRepository _repository;
