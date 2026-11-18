@@ -106,55 +106,38 @@ public sealed class UsageStatisticsTests
     }
 
     [Theory]
-    [InlineData(RoomKind.Code)]
-    [InlineData(RoomKind.Whiteboard)]
-    public async Task CreationRecordsTheExactRoomAndDoesNotRollBackSuccessfulWrites(RoomKind kind)
+    [InlineData(RoomKind.Code, false)]
+    [InlineData(RoomKind.Whiteboard, false)]
+    [InlineData(RoomKind.Code, true)]
+    public async Task PendingCreationReservesCapacityAndIsInvisibleUntilRecorded(RoomKind kind, bool fail)
     {
-        var room = Room(kind);
-        var rooms = new Mock<IRoomManager>();
-        var registry = new Mock<IRoomRegistry>(MockBehavior.Strict);
+        var registry = new Logic.RoomRegistry(Microsoft.Extensions.Logging.Abstractions.NullLogger<Logic.RoomRegistry>.Instance,
+            Options.Create(new ApplicationConfiguration { AdminUsers = [], Languages = [], Limits = new RoomLimits { MaxRooms = 1 } }));
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var statistics = new Mock<IUsageStatisticsRepository>();
-        using var cancellation = new CancellationTokenSource();
-        rooms.Setup(value => value.CreateRoom(room.Name, room.Language, room.CreatedBy, kind)).Returns(room);
-        statistics.Setup(value => value.RecordRoomAsync(room, cancellation.Token)).Returns(Task.CompletedTask);
-        var creator = new TrackedRoomCreator(rooms.Object, registry.Object, statistics.Object);
-
-        Assert.Same(room, await creator.CreateAsync(room.Name, room.Language, room.CreatedBy, kind, cancellation.Token));
-        statistics.Verify(value => value.RecordRoomAsync(room, cancellation.Token), Times.Once);
-        registry.VerifyNoOtherCalls();
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FailedOrCanceledWritesRollBackWithoutUsingTheCanceledRequestToken(bool canceled)
-    {
-        var room = Room(RoomKind.Code);
-        var rooms = new Mock<IRoomManager>();
-        var registry = new Mock<IRoomRegistry>();
-        var statistics = new Mock<IUsageStatisticsRepository>();
-        rooms.Setup(value => value.CreateRoom(room.Name, room.Language, room.CreatedBy, room.Kind)).Returns(room);
-        using var cancellation = new CancellationTokenSource();
-        await cancellation.CancelAsync();
-        Exception failure = canceled ? new OperationCanceledException(cancellation.Token) : new InvalidOperationException("Write failed");
-        statistics.Setup(value => value.RecordRoomAsync(room, cancellation.Token)).ThrowsAsync(failure);
-        registry.Setup(value => value.DeleteRoomAsync(room.RoomId, It.IsAny<RoomDeletionReason>(), CancellationToken.None)).ReturnsAsync(true);
-        var creator = new TrackedRoomCreator(rooms.Object, registry.Object, statistics.Object);
-
-        var actual = await Record.ExceptionAsync(() => creator.CreateAsync(room.Name, room.Language, room.CreatedBy, room.Kind, cancellation.Token));
-        Assert.Same(failure, actual);
-        registry.Verify(value => value.DeleteRoomAsync(room.RoomId, It.IsAny<RoomDeletionReason>(), CancellationToken.None), Times.Once);
-    }
-
-    [Fact]
-    public void CreatorRejectsMissingDependencies()
-    {
-        var rooms = Mock.Of<IRoomManager>();
-        var registry = Mock.Of<IRoomRegistry>();
-        var statistics = Mock.Of<IUsageStatisticsRepository>();
-        Assert.Throws<ArgumentNullException>(() => new TrackedRoomCreator(null!, registry, statistics));
-        Assert.Throws<ArgumentNullException>(() => new TrackedRoomCreator(rooms, null!, statistics));
-        Assert.Throws<ArgumentNullException>(() => new TrackedRoomCreator(rooms, registry, null!));
+        RoomId recordedId = default;
+        statistics.Setup(writer => writer.RecordRoomAsync(It.IsAny<RoomState>(), CancellationToken.None))
+            .Returns((RoomState room, CancellationToken _) => { recordedId = room.RoomId; return pending.Task; });
+        var creator = new TrackedRoomCreator(registry, statistics.Object);
+        var spec = Room(kind);
+        var creation = creator.CreateAsync(spec.Name, spec.Language, spec.CreatedBy, kind, CancellationToken.None);
+        Assert.Empty(registry.GetRoomsSnapshot());
+        Assert.False(registry.TryGetRoom(recordedId, out _));
+        Assert.Throws<Models.Exceptions.RoomLimitException>(() => registry.CreateRoom(spec.Name, spec.Language, spec.CreatedBy));
+        if (fail)
+        {
+            pending.SetCanceled();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => creation);
+            Assert.Empty(registry.GetRoomsSnapshot());
+            Assert.NotNull(registry.CreateRoom(spec.Name, spec.Language, spec.CreatedBy));
+        }
+        else
+        {
+            pending.SetResult();
+            var published = await creation;
+            Assert.Equal(recordedId, published.RoomId);
+            Assert.Same(published, Assert.Single(registry.GetRoomsSnapshot()));
+        }
     }
 
     private static RoomState Room(RoomKind kind)
