@@ -23,15 +23,28 @@ internal sealed class WebSocketOriginGuardMiddleware
     {
         if ((context.Request.Path.StartsWithSegments("/roomHub", StringComparison.OrdinalIgnoreCase)
                 || context.Request.Path.StartsWithSegments("/observerHub", StringComparison.OrdinalIgnoreCase))
-            && context.Request.Headers.Upgrade.ToString().Equals("websocket", StringComparison.OrdinalIgnoreCase)
-            && context.Request.Headers.TryGetValue("Origin", out var origin)
-            && (!Uri.TryCreate(origin.ToString(), UriKind.Absolute, out var uri)
-                || !IsSameOrigin(uri, context.Request)))
+            && context.Request.Headers.TryGetValue("Origin", out var origins)
+            && (origins.Count != 1 || !IsAllowedOrigin(origins[0], context.Request)))
         {
             context.Response.StatusCode = 403;
             return;
         }
         await _next(context).ConfigureAwait(false);
+    }
+
+    internal static bool IsAllowedOrigin(string? value, HttpRequest request)
+    {
+        // Origin is a scheme/host/port tuple, not a URL with credentials or a path.
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var origin)
+            || !string.IsNullOrEmpty(origin.UserInfo)
+            || !value.StartsWith($"{origin.Scheme}://", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(value, value.Trim(), StringComparison.Ordinal)
+            || value.AsSpan(origin.Scheme.Length + 3).IndexOfAny("/?#\\@") >= 0)
+        {
+            return false;
+        }
+
+        return IsSameOrigin(origin, request);
     }
 
     internal static bool IsSameOrigin(Uri origin, HttpRequest request)
