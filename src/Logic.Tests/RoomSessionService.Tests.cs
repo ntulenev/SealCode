@@ -1,8 +1,7 @@
 using Abstractions;
 
-using Microsoft.Extensions.Time.Testing;
-
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 using Models;
 using Models.Configuration;
