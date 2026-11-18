@@ -6,9 +6,10 @@ using Logic;
 
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using Models;
-using Models.Exceptions;
+using Models.Configuration;
 
 using Moq;
 
@@ -138,16 +139,13 @@ public sealed class RoomHubTests
     private static readonly string DefaultRoomId = RoomId.New().Value;
 
     [Theory]
-    [InlineData("manager")]
     [InlineData("sessions")]
     [InlineData("logger")]
     public void ConstructorRejectsMissingDependencies(string dependency)
     {
-        var manager = Mock.Of<IRoomManager>();
         var sessions = Mock.Of<IRoomSessionService>();
         var logger = Mock.Of<ILogger<RoomHub>>();
-        var action = () => new RoomHub(dependency == "manager" ? null! : manager,
-            dependency == "sessions" ? null! : sessions,
+        var action = () => new RoomHub(dependency == "sessions" ? null! : sessions,
             dependency == "logger" ? null! : logger, new NoOpObserverUpdates());
         action.Should().Throw<ArgumentNullException>();
     }
@@ -167,21 +165,13 @@ public sealed class RoomHubTests
     [Trait("Category", "Unit")]
     public async Task JoinRoomAsyncShouldThrowWhenRoomIsNotFound()
     {
-        var roomManager = new Mock<IRoomManager>(MockBehavior.Strict);
-        roomManager.Setup(m => m.RegisterUserInRoom(
-                It.IsAny<RoomId>(),
-                It.IsAny<ConnectionId>(),
-                It.IsAny<RoomUser>()))
-            .Throws(new RoomNotFoundException());
+        var roomManager = new Mock<IRoomRegistry>(MockBehavior.Strict);
+        roomManager.Setup(m => m.TryGetRoom(It.IsAny<RoomId>(), out It.Ref<RoomState>.IsAny)).Returns(false);
         using var hub = CreateHub(roomManager.Object);
 
         Func<Task> action = () => hub.JoinRoomAsync(DefaultRoomId, "Alice");
 
         HubErrorAssertions.AssertHubError((await action.Should().ThrowAsync<HubException>()).Which, HubErrorCode.RoomNotFound);
-        roomManager.Verify(m => m.RegisterUserInRoom(
-                It.IsAny<RoomId>(),
-                It.IsAny<ConnectionId>(),
-                It.IsAny<RoomUser>()), Times.Once);
     }
 
     [Theory(DisplayName = "JoinRoomAsyncShouldRejectInvalidRoomUser")]
@@ -208,12 +198,8 @@ public sealed class RoomHubTests
         var room = CreateRoomState(roomId);
         room.AddUser(new ConnectionId("conn-1"), new RoomUser("Alice"), 5);
         room.AddUser(new ConnectionId("conn-2"), new RoomUser("Bob"), 5);
-        var roomManager = new Mock<IRoomManager>(MockBehavior.Strict);
-        roomManager.Setup(m => m.RegisterUserInRoom(
-                It.Is<RoomId>(id => id.Value == roomId),
-                It.Is<ConnectionId>(id => id.Value == "conn-1"),
-                It.Is<RoomUser>(user => user.Value == "Alice")))
-            .Returns(room);
+        var roomManager = new Mock<IRoomRegistry>(MockBehavior.Strict);
+        roomManager.Setup(m => m.TryGetRoom(room.RoomId, out room)).Returns(true);
 
         var proxy = new Mock<IClientProxy>(MockBehavior.Strict);
         proxy.Setup(p => p.SendCoreAsync(
@@ -248,10 +234,6 @@ public sealed class RoomHubTests
         result.Users.Should().Equal("Alice", "Bob");
         items["roomId"].Should().Be(roomId);
         items["displayName"].Should().Be("Alice");
-        roomManager.Verify(m => m.RegisterUserInRoom(
-                It.Is<RoomId>(id => id.Value == roomId),
-                It.Is<ConnectionId>(id => id.Value == "conn-1"),
-                It.Is<RoomUser>(user => user.Value == "Alice")), Times.Once);
         clients.Verify(c => c.GroupExcept(
                 It.Is<string>(group => group == roomId),
                 It.Is<IReadOnlyList<string>>(ids => ids.Count == 1 && ids[0] == "conn-1")), Times.Once);
@@ -278,10 +260,8 @@ public sealed class RoomHubTests
             room.AppendAsTestParticipant([1], DateTimeOffset.UnixEpoch);
         }
 
-        var roomManager = new Mock<IRoomManager>(MockBehavior.Strict);
-        roomManager.Setup(m => m.RegisterUserInRoom(
-                new RoomId(DefaultRoomId), new ConnectionId("conn-1"), new RoomUser("Alice")))
-            .Returns(room);
+        var roomManager = new Mock<IRoomRegistry>(MockBehavior.Strict);
+        roomManager.Setup(m => m.TryGetRoom(room.RoomId, out room)).Returns(true);
 
         var subscriptionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var subscriptionCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -293,7 +273,7 @@ public sealed class RoomHubTests
         var proxy = new Mock<IClientProxy>(MockBehavior.Strict);
         proxy.Setup(p => p.SendCoreAsync(
                 "UserJoined",
-                It.Is<object?[]>(args => MatchUserJoinedArgs(args, "Alice", Array.Empty<string>())),
+                It.Is<object?[]>(args => MatchUserJoinedArgs(args, "Alice", new[] { "Alice" })),
                 CancellationToken.None))
             .Returns(Task.CompletedTask);
         var clients = new Mock<IHubCallerClients>(MockBehavior.Strict);
@@ -318,21 +298,15 @@ public sealed class RoomHubTests
     [Trait("Category", "Unit")]
     public async Task JoinRoomAsyncShouldThrowWhenAddUserFails()
     {
-        var roomManager = new Mock<IRoomManager>(MockBehavior.Strict);
-        roomManager.Setup(m => m.RegisterUserInRoom(
-                It.IsAny<RoomId>(),
-                It.IsAny<ConnectionId>(),
-                It.IsAny<RoomUser>()))
-            .Throws(new AddRoomUserException("Display name already in use. Choose another name."));
+        var roomManager = new Mock<IRoomRegistry>(MockBehavior.Strict);
+        var room = CreateRoomState(DefaultRoomId);
+        room.AddUser(new("another"), new("Alice"), 5);
+        roomManager.Setup(m => m.TryGetRoom(room.RoomId, out room)).Returns(true);
         using var hub = CreateHub(roomManager.Object);
 
         Func<Task> action = () => hub.JoinRoomAsync(DefaultRoomId, "Alice");
 
         HubErrorAssertions.AssertLegacyHubError((await action.Should().ThrowAsync<HubException>()).Which, "Display name already in use. Choose another name.");
-        roomManager.Verify(m => m.RegisterUserInRoom(
-                It.IsAny<RoomId>(),
-                It.IsAny<ConnectionId>(),
-                It.IsAny<RoomUser>()), Times.Once);
     }
 
     [Fact(DisplayName = "UpdateYjsAsyncShouldThrowWhenPayloadIsInvalid")]
@@ -632,7 +606,7 @@ public sealed class RoomHubTests
     [Trait("Category", "Unit")]
     public async Task UpdateBoardCursorAsyncShouldRejectInvalidCoordinates(double? x, double? y)
     {
-        var manager = new Mock<IRoomManager>(MockBehavior.Strict);
+        var manager = new Mock<IRoomRegistry>(MockBehavior.Strict);
         using var hub = CreateHub(manager.Object);
         var error = await Assert.ThrowsAsync<HubException>(() => hub.UpdateBoardCursorAsync(DefaultRoomId, x, y));
         HubErrorAssertions.AssertHubError(error, HubErrorCode.InvalidInput);
@@ -772,9 +746,8 @@ public sealed class RoomHubTests
     public async Task FailedGroupSubscriptionRollsBackNewMembership()
     {
         var room = CreateRoomState(DefaultRoomId);
-        var manager = new Mock<IRoomManager>();
-        manager.Setup(x => x.RegisterUserInRoom(It.IsAny<RoomId>(), It.IsAny<ConnectionId>(), It.IsAny<RoomUser>()))
-            .Callback<RoomId, ConnectionId, RoomUser>((_, connection, user) => room.AddUser(connection, user, 5)).Returns(room);
+        var manager = new Mock<IRoomRegistry>();
+        manager.Setup(m => m.TryGetRoom(room.RoomId, out room)).Returns(true);
         var groups = new Mock<IGroupManager>();
         groups.Setup(x => x.AddToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new IOException("subscription failure"));
@@ -818,9 +791,8 @@ public sealed class RoomHubTests
     public async Task RoomClosedDuringJoinRollsBackContextAndGroup(bool cleanupFails)
     {
         var room = CreateRoomState(DefaultRoomId);
-        var manager = new Mock<IRoomManager>();
-        manager.Setup(x => x.RegisterUserInRoom(It.IsAny<RoomId>(), It.IsAny<ConnectionId>(), It.IsAny<RoomUser>()))
-            .Callback<RoomId, ConnectionId, RoomUser>((_, connection, user) => room.AddUser(connection, user, 5)).Returns(room);
+        var manager = new Mock<IRoomRegistry>();
+        manager.Setup(m => m.TryGetRoom(room.RoomId, out room)).Returns(true);
         var groups = new Mock<IGroupManager>();
         groups.Setup(x => x.AddToGroupAsync("conn-1", DefaultRoomId, It.IsAny<CancellationToken>()))
             .Callback(room.Close).Returns(Task.CompletedTask);
@@ -836,7 +808,7 @@ public sealed class RoomHubTests
         using var hub = CreateHub(manager.Object, groups: groups.Object);
 
         await FluentActions.Awaiting(() => hub.JoinRoomAsync(DefaultRoomId, "Alice"))
-            .Should().ThrowAsync<RoomNotFoundException>().WithMessage("Room not found");
+            .Should().ThrowAsync<HubException>().WithMessage("Room not found");
 
         hub.Context.GetActiveRoomId().Should().BeNull();
         hub.Context.HasJoinedRoom().Should().BeFalse();
@@ -966,7 +938,7 @@ public sealed class RoomHubTests
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000", Justification = "Hub ownership is transferred to the caller.")]
     private static RoomHub CreateHub(
-        IRoomManager? roomManager = null,
+        IRoomRegistry? roomManager = null,
         ILanguageValidator? languageValidator = null,
         IHubCallerClients? clients = null,
         IGroupManager? groups = null,
@@ -979,12 +951,12 @@ public sealed class RoomHubTests
 
     private sealed class HubHarness : IDisposable
     {
-        internal HubHarness(IRoomManager? roomManager = null, ILanguageValidator? languageValidator = null,
+        internal HubHarness(IRoomRegistry? roomManager = null, ILanguageValidator? languageValidator = null,
             IHubCallerClients? clients = null, IGroupManager? groups = null,
             IDictionary<object, object?>? items = null, ILogger<RoomHub>? logger = null,
             CancellationToken cancellationToken = default)
         {
-            roomManager ??= Mock.Of<IRoomManager>(MockBehavior.Strict);
+            roomManager ??= Mock.Of<IRoomRegistry>(MockBehavior.Strict);
             languageValidator ??= Mock.Of<ILanguageValidator>(MockBehavior.Strict);
             var proxy = new Mock<IClientProxy>();
             proxy.Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
@@ -994,11 +966,12 @@ public sealed class RoomHubTests
             defaultClients.Setup(c => c.Group(It.IsAny<string>())).Returns(proxy.Object);
             defaultClients.Setup(c => c.GroupExcept(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>())).Returns(proxy.Object);
             var context = new Mock<HubCallerContext>(MockBehavior.Strict);
+            context.Setup(c => c.Abort());
             context.SetupGet(c => c.Features).Returns(new Microsoft.AspNetCore.Http.Features.FeatureCollection());
             context.SetupGet(c => c.ConnectionId).Returns("conn-1");
             context.SetupGet(c => c.ConnectionAborted).Returns(cancellationToken);
             context.SetupGet(c => c.Items).Returns(items ?? new Dictionary<object, object?>());
-            Hub = new RoomHub(roomManager, new RoomSessionService(roomManager, languageValidator), logger ?? Mock.Of<ILogger<RoomHub>>(), new NoOpObserverUpdates())
+            Hub = new RoomHub(new RoomSessionService(roomManager, languageValidator, TestSettings()), logger ?? Mock.Of<ILogger<RoomHub>>(), new NoOpObserverUpdates())
             {
                 Context = context.Object,
                 Clients = clients ?? defaultClients.Object,
@@ -1016,9 +989,9 @@ public sealed class RoomHubTests
     private static void SetupTryGetRoom(
         string roomId,
         RoomState room,
-        out Mock<IRoomManager> roomManager)
+        out Mock<IRoomRegistry> roomManager)
     {
-        roomManager = new Mock<IRoomManager>(MockBehavior.Strict);
+        roomManager = new Mock<IRoomRegistry>(MockBehavior.Strict);
         roomManager.Setup(m => m.TryGetRoom(It.Is<RoomId>(id => id.Value == roomId), out room))
             .Returns(true);
     }
@@ -1032,5 +1005,8 @@ public sealed class RoomHubTests
             new RoomVersion(1),
             DateTimeOffset.UnixEpoch,
             new AdminUser("admin", true));
+
+    private static IOptions<ApplicationConfiguration> TestSettings()
+        => Options.Create(new ApplicationConfiguration { AdminUsers = [], Languages = [], MaxUsersPerRoom = 5 });
 }
 

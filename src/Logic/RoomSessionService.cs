@@ -1,6 +1,9 @@
 using Abstractions;
 
+using Microsoft.Extensions.Options;
+
 using Models;
+using Models.Configuration;
 using Models.Exceptions;
 
 namespace Logic;
@@ -15,39 +18,70 @@ public sealed class RoomSessionService : IRoomSessionService
     /// </summary>
     /// <param name="rooms">The room manager.</param>
     /// <param name="languages">The language validator.</param>
+    /// <param name="settings">The configured participant capacity.</param>
     /// <param name="timeProvider">The clock for document and metadata mutations.</param>
     /// <exception cref="ArgumentNullException">Thrown when a dependency is null.</exception>
-    public RoomSessionService(IRoomManager rooms, ILanguageValidator languages, TimeProvider? timeProvider = null)
+    public RoomSessionService(IRoomRegistry rooms, ILanguageValidator languages, IOptions<ApplicationConfiguration> settings,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(rooms);
         ArgumentNullException.ThrowIfNull(languages);
 
         _timeProvider = timeProvider ?? TimeProvider.System;
+        ArgumentNullException.ThrowIfNull(settings);
+        _maxUsers = settings.Value.MaxUsersPerRoom;
         _rooms = rooms;
         _languages = languages;
     }
 
     /// <inheritdoc />
-    public RoomState GetParticipant(
-        RoomId roomId,
-        ConnectionId connection,
-        out RoomUser user)
+    public async Task<ParticipantRoomSnapshot> JoinAsync(RoomId roomId, ConnectionId connection, RoomUser user, Func<Task> subscribe)
     {
-        if (!TryGetParticipant(roomId, connection, out var room, out user))
+        ArgumentNullException.ThrowIfNull(subscribe);
+        var room = GetRoom(roomId);
+        var added = room.AddUser(connection, user, _maxUsers);
+        try
+        {
+            await subscribe().ConfigureAwait(false);
+            return ParticipantRoomSnapshot.From(room);
+        }
+        catch
+        {
+            if (added)
+            {
+                _ = room.Leave(connection);
+            }
+            throw;
+        }
+    }
+
+    /// <inheritdoc />
+    public RoomLeaveResult? Leave(RoomId roomId, ConnectionId connection)
+        => _rooms.TryGetRoom(roomId, out var room) ? room.Leave(connection) : null;
+
+    /// <inheritdoc />
+    public ParticipantRoomSnapshot Snapshot(RoomId roomId, ConnectionId connection)
+        => ParticipantRoomSnapshot.From(GetParticipant(roomId, connection, out _));
+
+    /// <inheritdoc />
+    public RoomRevisions Revisions(RoomId roomId, ConnectionId connection)
+        => GetParticipant(roomId, connection, out _).GetRevisions();
+
+    /// <inheritdoc />
+    public bool TryGetParticipant(RoomId roomId, ConnectionId connection, out RoomUser user)
+        => GetRoom(roomId).TryGetRoomUser(connection, out user);
+
+    private RoomState GetRoom(RoomId roomId)
+        => _rooms.TryGetRoom(roomId, out var room) ? room : throw new RoomNotFoundException();
+
+    private RoomState GetParticipant(RoomId roomId, ConnectionId connection, out RoomUser user)
+    {
+        var room = GetRoom(roomId);
+        if (!room.TryGetRoomUser(connection, out user))
         {
             throw new UnauthorizedAccessException("Join the room before changing it");
         }
         return room;
-    }
-
-    /// <inheritdoc />
-    public bool TryGetParticipant(RoomId roomId, ConnectionId connection, out RoomState room, out RoomUser user)
-    {
-        if (!_rooms.TryGetRoom(roomId, out room))
-        {
-            throw new RoomNotFoundException();
-        }
-        return room.TryGetRoomUser(connection, out user);
     }
 
     /// <inheritdoc />
@@ -121,6 +155,7 @@ public sealed class RoomSessionService : IRoomSessionService
     }
 
     private readonly TimeProvider _timeProvider;
-    private readonly IRoomManager _rooms;
+    private readonly int _maxUsers;
+    private readonly IRoomRegistry _rooms;
     private readonly ILanguageValidator _languages;
 }

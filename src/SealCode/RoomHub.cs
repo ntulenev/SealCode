@@ -25,19 +25,16 @@ public sealed class RoomHub : SignalRHub
     /// <summary>
     /// Initializes a new instance of the <see cref="RoomHub"/> class.
     /// </summary>
-    /// <param name="roomManager">The room manager.</param>
     /// <param name="sessions">The room participant service.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="observers">Independent delivery of committed edits to viewers.</param>
     /// <exception cref="ArgumentNullException">Thrown when a dependency is null.</exception>
-    public RoomHub(IRoomManager roomManager, IRoomSessionService sessions, ILogger<RoomHub> logger,
+    public RoomHub(IRoomSessionService sessions, ILogger<RoomHub> logger,
         IObserverUpdates observers)
     {
-        ArgumentNullException.ThrowIfNull(roomManager);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(observers);
-        _roomManager = roomManager;
         _sessions = sessions;
         _logger = logger;
         _observers = observers;
@@ -60,62 +57,57 @@ public sealed class RoomHub : SignalRHub
         }
         var wasMember = Context.GetActiveRoomId() is not null;
         var connectionId = new ConnectionId(Context.ConnectionId);
-        RoomState room;
         RoomUser roomUser;
         try
         {
             roomUser = new RoomUser(displayName);
-            room = _roomManager.RegisterUserInRoom(parsedRoomId, connectionId, roomUser);
         }
         catch (ArgumentException)
         {
             throw HubErrors.Create(HubErrorCode.InvalidInput, "Invalid display name");
         }
-        catch (RoomNotFoundException)
-        {
-            throw HubErrors.Create(HubErrorCode.RoomNotFound, "");
-        }
-        catch (AddRoomUserException ex)
-        {
-            throw HubErrors.Create(HubErrorCode.InvalidInput, ex.Message, legacyInput: true);
-        }
         displayName = roomUser.Value;
-        Context.SetActiveRoom(parsedRoomId.Value, displayName);
-        JoinRoomResult joinResult;
         var subscribed = false;
+        ParticipantRoomSnapshot snapshot;
         try
         {
-            await Groups.AddToGroupAsync(connectionId.Value, parsedRoomId.Value, Context.ConnectionAborted).ConfigureAwait(false);
-            subscribed = true;
-            // Subscribe before taking the snapshot so concurrent updates are either
-            // included in it or delivered to the client's synchronization buffer.
-            joinResult = CreateSyncResult(room);
-        }
-        catch
-        {
-            if (!wasMember)
+            snapshot = await _sessions.JoinAsync(parsedRoomId, connectionId, roomUser, async () =>
             {
-                _ = room.Leave(connectionId);
-                Context.ClearActiveRoom();
-            }
-            if (subscribed)
+                await Groups.AddToGroupAsync(connectionId.Value, parsedRoomId.Value, Context.ConnectionAborted).ConfigureAwait(false);
+                subscribed = true;
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (subscribed && !wasMember)
             {
                 try
                 {
                     await Groups.RemoveFromGroupAsync(connectionId.Value, parsedRoomId.Value, CancellationToken.None).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
+                catch (Exception cleanupError) when (cleanupError is not OutOfMemoryException)
                 {
-                    _logger.LogWarning(ex, "Failed to roll back group subscription for {RoomId}", parsedRoomId.Value);
+                    _logger.LogWarning(cleanupError, "Failed to roll back group subscription for {RoomId}", parsedRoomId.Value);
+                    Context.Abort();
                 }
+            }
+            if (ex is AddRoomUserException)
+            {
+                throw HubErrors.Create(HubErrorCode.InvalidInput, ex.Message, legacyInput: true);
+            }
+            if (ex is RoomNotFoundException)
+            {
+                throw HubErrors.Create(HubErrorCode.RoomNotFound, "");
             }
             throw;
         }
+        Context.SetActiveRoom(parsedRoomId.Value, displayName);
+        var joinResult = CreateSyncResult(parsedRoomId, snapshot);
         Context.MarkJoined();
         await BroadcastAfterCommitAsync(() => Clients.GroupExcept(parsedRoomId.Value, connectionId.Value)
             .SendAsync(HubContract.Events.UserJoined, displayName, joinResult.Users, joinResult.PresenceRevision, CancellationToken.None),
             "Presence notification failed for {RoomId}", parsedRoomId).ConfigureAwait(false);
-        _logger.LogInformation("User joined {RoomId} ({Name}) as {RoomUser}", parsedRoomId.Value, room.Name.Value, displayName);
+        _logger.LogInformation("User joined {RoomId} ({Name}) as {RoomUser}", parsedRoomId.Value, snapshot.Name.Value, displayName);
         return joinResult;
     }
 
@@ -144,7 +136,7 @@ public sealed class RoomHub : SignalRHub
     /// <returns>The latest accepted document revision.</returns>
     [HubMethodName(HubContract.Methods.GetDocumentRevision)]
     public long GetDocumentRevision(string roomId)
-        => GetRoomForParticipant(ParseRoomIdOrThrow(roomId), out _).DocumentRevision.Value;
+        => HubErrors.Invoke(() => _sessions.Revisions(ParseRoomIdOrThrow(roomId), new(Context.ConnectionId))).DocumentRevision;
 
     /// <summary>
     /// Returns all revisions from one atomic snapshot.
@@ -154,9 +146,9 @@ public sealed class RoomHub : SignalRHub
     [HubMethodName(HubContract.Methods.GetRoomRevisions)]
     public RoomRevisions GetRoomRevisions(string roomId)
     {
-        var room = GetRoomForParticipant(ParseRoomIdOrThrow(roomId), out _);
-        var revisions = room.GetRevisions();
-        var (count, revision) = _observers.Count(room.RoomId);
+        var id = ParseRoomIdOrThrow(roomId);
+        var revisions = HubErrors.Invoke(() => _sessions.Revisions(id, new(Context.ConnectionId)));
+        var (count, revision) = _observers.Count(id);
         return new RoomRevisions(revisions.DocumentRevision, revisions.MetadataRevision, revisions.PresenceRevision)
         { ObserverCount = count, ObserverRevision = revision };
     }
@@ -168,7 +160,10 @@ public sealed class RoomHub : SignalRHub
     /// <returns>The current checkpoint and update journal.</returns>
     [HubMethodName(HubContract.Methods.SyncYjs)]
     public JoinRoomResult SyncYjs(string roomId)
-        => CreateSyncResult(GetRoomForParticipant(ParseRoomIdOrThrow(roomId), out _));
+    {
+        var id = ParseRoomIdOrThrow(roomId);
+        return CreateSyncResult(id, HubErrors.Invoke(() => _sessions.Snapshot(id, new(Context.ConnectionId))));
+    }
 
     /// <summary>
     /// Stores a compact Yjs checkpoint when it represents the latest document revision.
@@ -324,11 +319,11 @@ public sealed class RoomHub : SignalRHub
         }
     }
 
-    private JoinRoomResult CreateSyncResult(RoomState room)
+    private JoinRoomResult CreateSyncResult(RoomId roomId, ParticipantRoomSnapshot room)
     {
         var isAdmin = Context.GetHttpContext()?.RequestServices.GetRequiredService<IAdminUserManager>().IsAdmin() == true;
-        var (count, revision) = _observers.Count(room.RoomId);
-        return JoinRoomResult.From(room) with
+        var (count, revision) = _observers.Count(roomId);
+        return JoinRoomResult.FromSnapshot(room) with
         {
             CreatedBy = isAdmin ? room.CreatedBy.DisplayName : null,
             ObserverCount = count,
@@ -347,13 +342,13 @@ public sealed class RoomHub : SignalRHub
         {
             Context.ClearActiveRoom();
         }
-        if (!_roomManager.TryGetRoom(parsedRoomId, out var room))
+        var result = _sessions.Leave(parsedRoomId, connectionId);
+        if (result is null)
         {
             return;
         }
         string? displayName = null;
         string[] usersSnapshot = [];
-        var result = room.Leave(connectionId);
         if (result.Removed)
         {
             displayName = result.User.Value;
@@ -399,18 +394,10 @@ public sealed class RoomHub : SignalRHub
     private async Task BroadcastPresenceAsync(RoomId id, Func<string, RoomUser, Task> broadcast)
     {
         RoomUser user = default;
-        if (HubErrors.Invoke(() => _sessions.TryGetParticipant(id, new(Context.ConnectionId), out _, out user)))
+        if (HubErrors.Invoke(() => _sessions.TryGetParticipant(id, new(Context.ConnectionId), out user)))
         {
             await broadcast(id.Value, user).ConfigureAwait(false);
         }
-    }
-
-    private RoomState GetRoomForParticipant(RoomId roomId, out RoomUser user)
-    {
-        RoomUser participant = default;
-        var room = HubErrors.Invoke(() => _sessions.GetParticipant(roomId, new(Context.ConnectionId), out participant));
-        user = participant;
-        return room;
     }
 
     private static RoomId ParseRoomIdOrThrow(string roomId)
@@ -418,7 +405,6 @@ public sealed class RoomHub : SignalRHub
             ? parsedRoomId
             : throw HubErrors.Create(HubErrorCode.InvalidInput, "Invalid room id", legacyInput: true);
 
-    private readonly IRoomManager _roomManager;
     private readonly IRoomSessionService _sessions;
     private readonly ILogger<RoomHub> _logger;
     private readonly IObserverUpdates _observers;

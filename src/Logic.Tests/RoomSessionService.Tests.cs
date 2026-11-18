@@ -1,5 +1,6 @@
 using Abstractions;
 
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using Models;
@@ -54,13 +55,12 @@ public sealed class RoomSessionServiceTests
     public void TryGetParticipantDistinguishesNonMemberFromMissingRoom()
     {
         var (room, service) = Create();
-        Assert.False(service.TryGetParticipant(room.RoomId, new("outsider"), out var found, out _));
-        Assert.Same(room, found);
-        Assert.True(service.TryGetParticipant(room.RoomId, _connection, out _, out var user));
+        Assert.False(service.TryGetParticipant(room.RoomId, new("outsider"), out _));
+        Assert.True(service.TryGetParticipant(room.RoomId, _connection, out var user));
         Assert.Equal("Alice", user.Value);
-        var manager = new Mock<IRoomManager>();
-        var missing = new RoomSessionService(manager.Object, Mock.Of<ILanguageValidator>(), _clock);
-        Assert.Throws<RoomNotFoundException>(() => missing.TryGetParticipant(RoomId.New(), _connection, out _, out _));
+        var manager = new Mock<IRoomRegistry>();
+        var missing = new RoomSessionService(manager.Object, Mock.Of<ILanguageValidator>(), Settings(), _clock);
+        Assert.Throws<RoomNotFoundException>(() => missing.TryGetParticipant(RoomId.New(), _connection, out _));
     }
 
     [Fact]
@@ -80,9 +80,25 @@ public sealed class RoomSessionServiceTests
         var room = new RoomState(RoomId.New(), new("Room"), new("csharp"), new(""), new(1), DateTimeOffset.UnixEpoch,
             new("admin"), limits: new RoomLimits { MaxEncodedUpdateBytes = 4, MaxEncodedCheckpointBytes = 4, MaxSnapshotCharacters = 10 });
         room.AddUser(_connection, new("Alice"), 5);
-        var manager = new Mock<IRoomManager>(MockBehavior.Strict);
+        var manager = new Mock<IRoomRegistry>(MockBehavior.Strict);
         manager.Setup(value => value.TryGetRoom(room.RoomId, out room)).Returns(true);
-        return (room, new RoomSessionService(manager.Object, Mock.Of<ILanguageValidator>(), _clock));
+        return (room, new RoomSessionService(manager.Object, Mock.Of<ILanguageValidator>(), Settings(), _clock));
+    }
+
+    private static IOptions<ApplicationConfiguration> Settings(int maxUsers = 5)
+        => Options.Create(new ApplicationConfiguration { AdminUsers = [], Languages = [], MaxUsersPerRoom = maxUsers });
+
+    [Fact]
+    public async Task FailedRepeatJoinPreservesOriginalMembershipAndCapacity()
+    {
+        var (room, _) = Create();
+        var registry = new Mock<IRoomRegistry>();
+        registry.Setup(value => value.TryGetRoom(room.RoomId, out room)).Returns(true);
+        var service = new RoomSessionService(registry.Object, Mock.Of<ILanguageValidator>(), Settings(1));
+        await Assert.ThrowsAsync<IOException>(() => service.JoinAsync(room.RoomId, _connection, new("Alice"),
+            () => Task.FromException(new IOException())));
+        Assert.True(service.TryGetParticipant(room.RoomId, _connection, out _));
+        await Assert.ThrowsAsync<AddRoomUserException>(() => service.JoinAsync(room.RoomId, new("second"), new("Bob"), () => Task.CompletedTask));
     }
 
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UnixEpoch);
