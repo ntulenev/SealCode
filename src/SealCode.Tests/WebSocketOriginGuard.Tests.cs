@@ -54,9 +54,11 @@ public sealed class WebSocketOriginGuardTests
         var middleware = new WebSocketOriginGuardMiddleware(_ => Task.CompletedTask);
         await middleware.InvokeAsync(context);
         Assert.Equal(expected, context.Response.StatusCode);
-        context.Request.Headers.Upgrade = "other";
+        context.Request.Headers.Remove("Upgrade");
+        context.Request.Protocol = "HTTP/2";
+        context.Request.Method = "CONNECT";
         context.Response.StatusCode = 200;
         await middleware.InvokeAsync(context);
-        Assert.Equal(200, context.Response.StatusCode);
+        Assert.Equal(expected, context.Response.StatusCode);
     }
 }

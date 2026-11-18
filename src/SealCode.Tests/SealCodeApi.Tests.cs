@@ -52,6 +52,24 @@ public sealed partial class SealCodeApiTests(SealCodeApiTests.SealCodeAppFactory
     }
 
     [Theory]
+    [InlineData("/roomHub")]
+    [InlineData("/observerHub")]
+    public async Task HubPipelineChecksOriginOnHttp2Connect(string path)
+    {
+        var context = await readFactory.Server.SendAsync(context =>
+        {
+            context.Request.Method = HttpMethods.Connect;
+            context.Request.Protocol = "HTTP/2";
+            context.Request.Scheme = "https";
+            context.Request.Host = new HostString("app.example");
+            context.Request.Path = path;
+            context.Request.Headers.Origin = "https://foreign.example";
+        });
+
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+    }
+
+    [Theory]
     [InlineData("/admin/me")]
     [InlineData("/admin/rooms")]
     [InlineData("/admin/limits/config")]

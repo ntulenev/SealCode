@@ -24,28 +24,13 @@ internal sealed class McpOriginGuardMiddleware
         var request = context.Request;
         if (request.Path.StartsWithSegments("/mcp", StringComparison.OrdinalIgnoreCase)
             && request.Headers.TryGetValue("Origin", out var origins)
-            && (origins.Count != 1 || !IsAllowedOrigin(origins[0], request)))
+            && (origins.Count != 1 || !WebSocketOriginGuardMiddleware.IsAllowedOrigin(origins[0], request)))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
         }
 
         await _next(context).ConfigureAwait(false);
-    }
-
-    private static bool IsAllowedOrigin(string? value, HttpRequest request)
-    {
-        // Origin is a scheme/host/port tuple, not a URL with credentials or a path.
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var origin)
-            || !string.IsNullOrEmpty(origin.UserInfo)
-            || !value.StartsWith($"{origin.Scheme}://", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(value, value.Trim(), StringComparison.Ordinal)
-            || value.AsSpan(origin.Scheme.Length + 3).IndexOfAny("/?#\\@") >= 0)
-        {
-            return false;
-        }
-
-        return WebSocketOriginGuardMiddleware.IsSameOrigin(origin, request);
     }
 
     private readonly RequestDelegate _next;
