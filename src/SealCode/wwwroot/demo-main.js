@@ -77,8 +77,13 @@ function seedBoard() {
       ['consume', 'arrow', 550, 172, 120, 0, 'consume'],
       ['store', 'bidirectional-arrow', 170, 215, 0, 115, 'read / write']
     ];
+    const links = new Map([
+      ['publish', { startAnchor: { target: 'api', side: 'right' }, endAnchor: { target: 'queue', side: 'left' } }],
+      ['consume', { startAnchor: { target: 'queue', side: 'right' }, endAnchor: { target: 'worker', side: 'left' } }],
+      ['store', { startAnchor: { target: 'api', side: 'bottom' }, endAnchor: { target: 'db', side: 'top' } }]
+    ]);
     for (const [id, type, x, y, width, height, text] of shapes) {
-      binding.scope.set(String(id), { id, type, x, y, width, height, text });
+      binding.scope.set(String(id), { id, type, x, y, width, height, text, ...links.get(String(id)) });
     }
   }, 'seed');
   undo.clear();

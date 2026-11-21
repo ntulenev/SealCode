@@ -2,7 +2,7 @@ import { isCopyShortcut, isPasteShortcut } from './keyboard-shortcuts.js';
 import { layoutText } from './whiteboard-text.js';
 import { createShapeElement } from './whiteboard-shape.js';
 import { maxClipboardCharacters, maxClipboardShapes, parseWhiteboardClipboard } from './whiteboard-clipboard.js';
-import { bindWhiteboard, bounds, isShape, normalizeShape, shapeTypes } from './whiteboard-model.js';
+import { bindWhiteboard, bounds, copyShapes, isArrow, nearestAnchor, port, resolveArrow, resolveArrows, isShape, normalizeShape, shapeTypes } from './whiteboard-model.js';
 import { truncateName } from './presence-ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -53,6 +53,8 @@ export function createWhiteboardView(host) {
   svg.classList.add('board-canvas');
   const layer = node('g');
   svg.append(layer);
+  const snapMarker = node('circle', { class: 'board-snap', r: 5, 'pointer-events': 'none', display: 'none' });
+  svg.append(snapMarker);
   const cursorLayer = node('g', { class: 'board-cursors', 'aria-hidden': 'true' });
   svg.append(cursorLayer);
   host.append(svg);
@@ -176,10 +178,12 @@ export function createWhiteboardView(host) {
     tool = name;
     for (const [key, button] of toolButtons) button.setAttribute('aria-pressed', String(key === tool));
     svg.dataset.tool = tool;
+    snapMarker.setAttribute('display', 'none');
   }
-  function shapes() {
+  function storedShapes() {
     return binding ? [...binding.scope.values()].filter(isShape) : [];
   }
+  function shapes() { return resolveArrows(storedShapes()); }
   function selectedShapes() { return shapes().filter(shape => selected.has(shape.id)); }
   function getSelected() {
     const all = selectedShapes();
@@ -203,6 +207,14 @@ export function createWhiteboardView(host) {
     if (!targets.length) return;
     api.beforeChange();
     binding.scope.doc.transact(() => {
+      for (const shape of shapes()) {
+        if (selected.has(shape.id)) continue;
+        const detached = { ...shape };
+        if (selected.has(shape.startAnchor?.target)) delete detached.startAnchor;
+        if (selected.has(shape.endAnchor?.target)) delete detached.endAnchor;
+        if (shape.startAnchor !== detached.startAnchor || shape.endAnchor !== detached.endAnchor)
+          binding.scope.set(shape.id, detached);
+      }
       for (const shape of targets) binding.scope.delete(shape.id);
     }, undoOrigin);
     selected.clear();
@@ -216,6 +228,18 @@ export function createWhiteboardView(host) {
   }
   /** @param {{x: number, y: number}} point */
   function world(point) { return { x: (point.x - offset.x) / zoom, y: (point.y - offset.y) / zoom }; }
+  /** @param {{x:number,y:number}} point */
+  function showSnap(point) {
+    const candidates = storedShapes();
+    const anchor = nearestAnchor(candidates, point, 18 / zoom);
+    if (anchor) {
+      const p = port(candidates.find(s => s.id === anchor.target), anchor.side);
+      snapMarker.setAttribute('cx', String(p.x * zoom + offset.x));
+      snapMarker.setAttribute('cy', String(p.y * zoom + offset.y));
+    }
+    snapMarker.setAttribute('display', anchor ? 'inline' : 'none');
+    return anchor;
+  }
   /** @param {{point: {x: number, y: number}, element: SVGElement}} cursor */
   function positionCursor(cursor) {
     cursor.element.style.transform = `translate(${cursor.point.x * zoom + offset.x}px, ${cursor.point.y * zoom + offset.y}px)`;
@@ -243,25 +267,21 @@ export function createWhiteboardView(host) {
   function render() {
     layer.replaceChildren();
     layer.setAttribute('transform', `translate(${offset.x} ${offset.y}) scale(${zoom})`);
-    const all = shapes();
     const draft = gesture?.draft;
-    const drafts = new Map((gesture?.drafts ?? []).map(shape => [shape.id, shape]));
-    for (const shape of all) {
-      const moved = drafts.get(shape.id);
-      draw(moved ? { ...shape, x: moved.x, y: moved.y } : draft?.id === shape.id ? draft : shape);
-    }
-    if (draft && !all.some((s) => s.id === draft.id)) draw(draft);
-    const selection = selectedShapes();
-    const activeShapes = draft ? [draft] : selection.map(shape => {
-      const moved = drafts.get(shape.id);
-      return moved ? { ...shape, x: moved.x, y: moved.y } : shape;
-    });
-    for (const active of api.readOnly ? [] : activeShapes) {
+    const frame = new Map(storedShapes().map(shape => [shape.id, shape]));
+    for (const moved of gesture?.drafts ?? []) frame.set(moved.id, moved);
+    if (draft) frame.set(draft.id, draft);
+    const all = resolveArrows([...frame.values()]);
+    for (const shape of all) draw(shape);
+    const selection = all.filter(shape => selected.has(shape.id));
+    for (const active of api.readOnly ? [] : selection) {
       const b = bounds(active);
       layer.append(node('rect', { x: b.x - 5 / zoom, y: b.y - 5 / zoom, width: Math.max(1, b.width) + 10 / zoom, height: Math.max(1, b.height) + 10 / zoom, class: 'board-selection' }));
-      if (activeShapes.length !== 1) continue;
+      if (selection.length !== 1) continue;
       const handle = node('rect', { x: active.x + active.width - 6 / zoom, y: active.y + active.height - 6 / zoom, width: 12 / zoom, height: 12 / zoom, class: 'board-resize', 'data-resize': active.id });
       layer.append(handle);
+      if (isArrow(active.type)) layer.append(node('rect', { x: active.x - 6 / zoom, y: active.y - 6 / zoom,
+        width: 12 / zoom, height: 12 / zoom, class: 'board-resize', 'data-resize': active.id, 'data-start': 'true' }));
     }
     if (gesture?.mode === 'marquee') {
       const start = world(gesture.start), end = world(gesture.end ?? gesture.start);
@@ -344,7 +364,7 @@ export function createWhiteboardView(host) {
     svg.setPointerCapture(event.pointerId);
     gesture = { start, mode: pan ? 'pan' : tool, pointerId: event.pointerId, offset: { ...offset } };
     if (pan) return;
-    if (tool === 'select' || resize) {
+    if (tool === 'select' || (resize && !isArrow(tool))) {
       if (!resize && id && (event.ctrlKey || event.metaKey)) {
         if (selected.has(id)) selected.delete(id); else selected.add(id);
         gesture.mode = 'toggle';
@@ -362,13 +382,22 @@ export function createWhiteboardView(host) {
           gesture.mode = 'move-group';
         } else {
           const shape = getSelected();
-          if (shape) { gesture.original = shape; gesture.draft = { ...shape }; gesture.mode = resize ? 'resize' : 'move'; }
+          if (shape) {
+            gesture.original = shape;
+            gesture.draft = { ...shape };
+            gesture.mode = resize ? 'resize' : 'move';
+            if (resize && target.getAttribute('data-start')) gesture.mode = 'resize-start';
+          }
         }
       }
     } else if (shapeTypes.includes(tool)) {
       const p = world(start);
       const type = tool;
       const shape = { id: win.crypto.randomUUID(), type, x: p.x, y: p.y, width: 0, height: 0, text: '' };
+      if (isArrow(type)) {
+        const anchor = showSnap(p);
+        if (anchor) Object.assign(shape, { startAnchor: anchor });
+      }
       gesture.draft = shape;
       gesture.mode = 'create';
       selectOne(shape.id);
@@ -379,6 +408,7 @@ export function createWhiteboardView(host) {
     if (event.isPrimary === false) return;
     pointer = local(event);
     if (!gesture || gesture.pointerId !== event.pointerId) {
+      if (isArrow(tool) && !api.readOnly) showSnap(world(pointer));
       api.onPointer(world(pointer));
       return;
     }
@@ -402,12 +432,23 @@ export function createWhiteboardView(host) {
     } else if (gesture.draft) {
       const s = gesture.original;
       if (gesture.mode === 'move') gesture.draft = { ...s, x: s.x + dx, y: s.y + dy };
-      else gesture.draft = { ...gesture.draft, width: (s?.width ?? 0) + dx, height: (s?.height ?? 0) + dy };
+      else if (isArrow(gesture.draft.type)) {
+        const draft = gesture.draft;
+        const p = world(point);
+        const start = gesture.mode === 'resize-start';
+        const key = start ? 'startAnchor' : 'endAnchor';
+        const anchor = showSnap(p);
+        if (anchor) draft[key] = anchor;
+        else delete draft[key];
+        if (start) Object.assign(draft, { x: p.x, y: p.y, width: s.x + s.width - p.x, height: s.y + s.height - p.y });
+        else Object.assign(draft, { width: p.x - draft.x, height: p.y - draft.y });
+      } else gesture.draft = { ...gesture.draft, width: (s?.width ?? 0) + dx, height: (s?.height ?? 0) + dy };
     }
     render();
   });
   svg.addEventListener('pointerup', (event) => {
     if (!gesture || gesture.pointerId !== event.pointerId) return;
+    snapMarker.setAttribute('display', 'none');
     const { draft, original, mode, drafts, originals } = gesture;
     const clicked = mode === 'move' && draft && original &&
       Math.hypot(draft.x - original.x, draft.y - original.y) < 3 / zoom;
@@ -420,7 +461,7 @@ export function createWhiteboardView(host) {
       const moves = drafts.flatMap((shape, i) => {
         const current = binding.scope.get(shape.id);
         return isShape(current) && (shape.x !== originals[i].x || shape.y !== originals[i].y)
-          ? [{ ...current, x: shape.x, y: shape.y }] : [];
+          ? [{ ...current, x: shape.x, y: shape.y, ...(isArrow(shape.type) ? { width: shape.width, height: shape.height } : {}) }] : [];
       });
       if (moves.length && moves.every(isShape)) {
         api.beforeChange();
@@ -432,17 +473,26 @@ export function createWhiteboardView(host) {
     } else if (draft && mode === 'create') {
       if (Math.abs(draft.width) + Math.abs(draft.height) < 8) Object.assign(draft, { width: draft.type === 'text' ? 160 : 150, height: draft.type === 'text' ? 40 : 90 });
       if (draft.type === 'text') draft.text = 'Text';
-      commit(draft);
+      commit(resolveArrow(draft, id => binding?.scope.get(id)));
       setTool('select');
       if (draft.type === 'text') editLabel(draft);
     } else if (draft && original && (draft.x !== original.x || draft.y !== original.y || draft.width !== original.width || draft.height !== original.height)) {
       const current = binding?.scope.get(draft.id);
-      if (isShape(current)) commit({ ...current, x: draft.x, y: draft.y, width: draft.width, height: draft.height });
+      if (isShape(current)) {
+        const updated = { ...current, x: draft.x, y: draft.y, width: draft.width, height: draft.height };
+        if (isArrow(draft.type) && mode.startsWith('resize')) {
+          const key = mode === 'resize-start' ? 'startAnchor' : 'endAnchor';
+          if (draft[key]) updated[key] = draft[key];
+          else delete updated[key];
+        }
+        commit(resolveArrow(updated, id => binding.scope.get(id)));
+      }
     }
     if (doubleClick) editLabel(getSelected());
     render();
   });
   function cancelGesture() {
+    snapMarker.setAttribute('display', 'none');
     if (gesture?.selectionStart) {
       selected.clear();
       for (const id of gesture.selectionStart) selected.add(id);
@@ -454,7 +504,7 @@ export function createWhiteboardView(host) {
     if (gesture?.pointerId === event.pointerId) cancelGesture();
   }
   svg.addEventListener('pointercancel', cancelPointer);
-  const hidePointer = () => { pointer = null; api.onPointer(null); };
+  const hidePointer = () => { snapMarker.setAttribute('display', 'none'); pointer = null; api.onPointer(null); };
   svg.addEventListener('pointerleave', hidePointer);
   svg.addEventListener('pointercancel', hidePointer);
   win.addEventListener('blur', hidePointer);
@@ -521,8 +571,7 @@ export function createWhiteboardView(host) {
       plainText = true;
     }
     const count = content === pastedContent ? pasteCount + 1 : 1;
-    const copies = shapes.map(shape => ({ ...shape, id: win.crypto.randomUUID(),
-      x: shape.x + (plainText ? count - 1 : count) * 24, y: shape.y + (plainText ? count - 1 : count) * 24 }));
+    const copies = copyShapes(shapes, (plainText ? count - 1 : count) * 24, () => win.crypto.randomUUID());
     if (!copies.every(isShape)) return false;
     pastedContent = content;
     pasteCount = count;
@@ -604,8 +653,7 @@ export function createWhiteboardView(host) {
     if (modifier && key === 'd') {
       event.preventDefault();
       if (!binding) return;
-      const copies = selectedShapes().map(shape => ({ ...shape, id: win.crypto.randomUUID(),
-        x: shape.x + 24, y: shape.y + 24 }));
+      const copies = copyShapes(selectedShapes(), 24, () => win.crypto.randomUUID());
       if (!copies.length || !copies.every(isShape)) return;
       selected.clear();
       for (const shape of copies) selected.add(shape.id);

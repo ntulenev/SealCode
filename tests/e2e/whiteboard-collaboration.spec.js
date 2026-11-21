@@ -613,3 +613,33 @@ for (const delivery of ['before-acceptance', 'after-acceptance-before-ack']) {
     await expectScene([alice, bob, observer], expected);
   });
 }
+
+test('anchored arrows follow edits and pasted copies independently across peers', async ({ whiteboard }) => {
+  const { alice, bob } = whiteboard;
+  await whiteboard.join();
+  await draw(alice, 'rectangle', 200, 200, 120, 80);
+  await draw(alice, 'queue', 560, 200, 120, 80);
+  await draw(alice, 'arrow', 320, 240, 240, 0);
+  const block = await alice.locator('[data-shape-type="rectangle"]').getAttribute('data-shape-id');
+  const arrow = await alice.locator('[data-shape-type="arrow"]').getAttribute('data-shape-id');
+  const line = id => shape(bob, id).locator('line').first();
+  await expect(line(arrow)).toHaveAttribute('x2', '560');
+  await move(alice, block, 30, 40);
+  await expect(line(arrow)).toHaveAttribute('x1', '350');
+  await resize(alice, block, 20, 20);
+  await expect(line(arrow)).toHaveAttribute('x1', '370');
+  await expect(line(arrow)).toHaveAttribute('y1', '290');
+  await bob.bringToFront();
+  await bob.locator('.board-canvas').focus();
+  await bob.keyboard.press('Control+a');
+  await bob.keyboard.press('Control+c');
+  await bob.keyboard.press('Control+v');
+  const copy = alice.locator(`[data-shape-type="rectangle"]:not([data-shape-id="${block}"])`);
+  const copyArrow = alice.locator(`[data-shape-type="arrow"]:not([data-shape-id="${arrow}"])`);
+  await expect(copy).toHaveCount(1);
+  const copyId = await copyArrow.getAttribute('data-shape-id');
+  await move(alice, await copy.getAttribute('data-shape-id'), 50, 0);
+  await expect(line(copyId)).toHaveAttribute('x1', '444');
+  await expect(line(copyId)).toHaveAttribute('x2', '584');
+  await expect(line(arrow)).toHaveAttribute('x1', '370');
+});

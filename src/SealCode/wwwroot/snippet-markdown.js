@@ -1,5 +1,5 @@
 import { parseWhiteboardClipboard } from './whiteboard-clipboard.js';
-import { bounds } from './whiteboard-model.js';
+import { bounds, resolveArrows } from './whiteboard-model.js';
 import { createShapeElement } from './whiteboard-shape.js';
 
 /** Creates the library's safe Markdown renderer with an explicit syntax highlighter. */
@@ -28,13 +28,14 @@ export function createMarkdownRenderer({ document, colorize }) {
           svg.setAttribute('class', 'snippet-whiteboard');
           svg.setAttribute('role', 'img');
           svg.setAttribute('aria-label', 'Whiteboard snippet preview');
-          const boxes = diagram.map(bounds);
+          const resolved = resolveArrows(diagram);
+          const boxes = resolved.map(bounds);
           const x = Math.min(...boxes.map(b => b.x)) - 32;
           const y = Math.min(...boxes.map(b => b.y)) - 32;
           const width = Math.max(...boxes.map(b => b.x + b.width)) - x + 32;
           const height = Math.max(...boxes.map(b => b.y + b.height)) - y + 32;
           svg.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
-          for (const shape of diagram) svg.append(createShapeElement(shape, document));
+          for (const shape of resolved) svg.append(createShapeElement(shape, document));
           target.append(svg);
           const hint = document.createElement('p');
           hint.className = 'snippet-prose';

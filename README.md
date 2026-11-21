@@ -196,6 +196,14 @@ including with non-Latin layouts; text fields retain native editing shortcuts.
 
 - Tools: **V** select, **H** pan, **R** rectangle, **A** arrow, **B** bidirectional arrow, **L** line,
   **T** text, **D** database, **Q** queue, **O** ellipse, **M** diamond.
+- With the **Arrow** or **Bidirectional arrow** tool, start or finish a drag near the midpoint
+  of a block's side. A dot marks the snap point. Each attached end follows its block during
+  moves and resizes. Select the arrow and drag either endpoint handle to another side or
+  onto empty canvas to detach it. Straight lines and arrows drawn on empty canvas stay free.
+- Copy/paste or duplicate a selection containing blocks and arrows to keep the connections
+  between their copies, including across whiteboards. If you copy only the arrow, its ends
+  stay at their visible positions (plus the paste offset). Deleting a block releases its
+  attached ends in place. Try moving the Orders API in the public demo to see it in action.
 - Pan with Space+drag, middle-button drag, the Pan tool or wheel/trackpad scrolling.
   Zoom with Ctrl/Cmd+wheel or the zoom buttons; **Fit** frames the diagram.
 - Delete/Backspace removes the selection; Ctrl/Cmd+D duplicates it.
