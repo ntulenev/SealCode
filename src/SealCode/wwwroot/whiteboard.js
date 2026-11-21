@@ -1,3 +1,4 @@
+import { mountBoardImageExport } from './whiteboard-image.js';
 import { createRoomApplication } from './room-application.js';
 import { mountObserverLink } from './observer-link.js';
 import { createWhiteboardView } from './whiteboard-view.js';
@@ -21,6 +22,9 @@ const deleteRoomError = document.getElementById('deleteRoomError');
 const pathSegments = new URL(window.location.href).pathname.split('/').filter(Boolean);
 const roomId = pathSegments[pathSegments.length - 1] ?? '';
 void mountObserverLink({ document, roomId, fetch, window }).catch(() => {});
+const boardHost = document.getElementById('whiteboard');
+const board = createWhiteboardView(boardHost);
+void mountBoardImageExport(boardHost, roomId);
 createRoomApplication({
   monaco: null,
   signalR,
@@ -30,7 +34,7 @@ createRoomApplication({
   window,
   document,
   roomId,
-  board: createWhiteboardView(document.getElementById('whiteboard')),
+  board,
   elements: {
     connectionStatusEl,
     roomNameEl,

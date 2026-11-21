@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { readFile } from 'node:fs/promises';
 import { csrf } from './admin-token.js';
 
 test.use({ actionTimeout: 10000 });
@@ -233,4 +234,64 @@ test('mixed room capacity, participant capacity and deletion use the existing li
     await expect(page.locator('#joinError')).toContainText('deleted');
     await expect(page.locator('button[data-tool="rectangle"]')).toBeDisabled();
   } finally { await guest.close(); }
+});
+
+test('only admins can export the framed whiteboard as a themed PNG', async ({ page, browser }) => {
+  const response = await page.request.post('/admin/rooms', {
+    headers: await csrf(page.request), data: { name: 'PNG export', kind: 'whiteboard' }
+  });
+  expect(response.ok()).toBe(true);
+  const { RoomId: id } = await response.json();
+  const guest = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    await join(page, `/room/${id}`, 'Admin');
+    const guestPage = await guest.newPage();
+    await join(guestPage, new URL(`/room/${id}`, page.url()).href, 'Guest');
+    const label = 'Download visible board as PNG';
+    await expect(guestPage.getByRole('button', { name: 'Download board' })).toBeVisible();
+    await expect(guestPage.getByRole('button', { name: label })).toHaveCount(0);
+    await draw(page, 'rectangle', 160, 190, 180, 100);
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    const board = page.locator('.board-canvas');
+    await board.hover();
+    await page.mouse.wheel(100, 0);
+    await expect.poll(async () => (await page.locator('.board-fill').boundingBox()).x -
+      (await board.boundingBox()).x).toBeLessThan(0);
+    const rect = await page.locator('.board-fill').boundingBox();
+    const viewport = await board.boundingBox();
+    const y = Math.round(rect.y - viewport.y + rect.height / 2);
+    const waiting = page.waitForEvent('download');
+    await page.getByRole('button', { name: label }).click();
+    const download = await waiting;
+    expect(download.suggestedFilename()).toBe('sealcode-whiteboard.png');
+    const png = await readFile(await download.path());
+    const pixels = await board.evaluate(async (svg, { base64, y }) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + base64;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data];
+      const left = pixel(0, y), outside = pixel(2, 2), dot = pixel(12, 12);
+      const color = css => {
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        return pixel(0, 0);
+      };
+      return { size: [image.width, image.height], viewport: [svg.clientWidth, svg.clientHeight],
+        left, outside, dot, gridColor: color(getComputedStyle(svg).getPropertyValue('--border')),
+        fill: color(getComputedStyle(svg.querySelector('.board-fill')).fill),
+        background: color(getComputedStyle(svg.parentElement).backgroundColor) };
+    }, { base64: png.toString('base64'), y });
+    expect(pixels.size).toEqual(pixels.viewport);
+    expect(pixels.left).toEqual(pixels.fill);
+    expect(pixels.outside).toEqual(pixels.background);
+    expect(pixels.dot).toEqual(pixels.gridColor);
+  } finally {
+    await guest.close();
+    await page.request.delete(`/admin/rooms/${id}`, { headers: await csrf(page.request) });
+  }
 });

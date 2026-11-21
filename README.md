@@ -223,6 +223,9 @@ including with non-Latin layouts; text fields retain native editing shortcuts.
   Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (or Ctrl/Cmd+Y) undo/redo your own changes.
 - **Download board** exports the current local diagram as JSON, including changes
   that could not be sent. Import is not currently supported.
+- Signed-in admins can choose **↓ PNG** next to **↓ JSON** to save the current canvas view.
+  Pan and zoom to frame the image. The PNG uses the board's theme and grid, clips shapes
+  at the viewport edges and leaves out editing controls, selection handles and cursors.
 
 The board uses local SVG rendering and the existing Yjs journal/checkpoint and
 reconnect protocol. Separate elements merge independently; concurrent changes to
