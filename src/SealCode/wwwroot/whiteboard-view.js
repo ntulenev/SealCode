@@ -2,7 +2,7 @@ import { isCopyShortcut, isPasteShortcut } from './keyboard-shortcuts.js';
 import { layoutText } from './whiteboard-text.js';
 import { createShapeElement } from './whiteboard-shape.js';
 import { maxClipboardCharacters, maxClipboardShapes, parseWhiteboardClipboard } from './whiteboard-clipboard.js';
-import { bindWhiteboard, bounds, copyShapes, isArrow, nearestAnchor, port, resolveArrow, resolveArrows, isShape, normalizeShape, shapeTypes } from './whiteboard-model.js';
+import { bindWhiteboard, bounds, copyShapes, isArrow, anchorPoints, resolveArrow, resolveArrows, isShape, normalizeShape, shapeTypes } from './whiteboard-model.js';
 import { truncateName } from './presence-ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -53,6 +53,10 @@ export function createWhiteboardView(host) {
   svg.classList.add('board-canvas');
   const layer = node('g');
   svg.append(layer);
+  const anchorsLayer = node('g', { class: 'board-anchors', 'pointer-events': 'none', 'aria-hidden': 'true' });
+  svg.append(anchorsLayer);
+  /** @type {ReturnType<typeof anchorPoints> | null} */
+  let visibleAnchors = null;
   const snapMarker = node('circle', { class: 'board-snap', r: 5, 'pointer-events': 'none', display: 'none' });
   svg.append(snapMarker);
   const cursorLayer = node('g', { class: 'board-cursors', 'aria-hidden': 'true' });
@@ -82,7 +86,7 @@ export function createWhiteboardView(host) {
   const deleteButton = addButton(controls, 'Delete selected', '⌫', removeSelected);
   const labelButton = addButton(controls, 'Edit label', 'Label', () => editLabel(getSelected()));
   addButton(controls, 'Zoom out', '−', () => zoomAt(zoom / 1.2));
-  const zoomButton = addButton(controls, 'Reset view', '100%', () => { zoom = 1; offset = { x: 0, y: 0 }; render(); });
+  const zoomButton = addButton(controls, 'Reset view', '100%', () => { visibleAnchors = null; zoom = 1; offset = { x: 0, y: 0 }; render(); });
   addButton(controls, 'Zoom in', '+', () => zoomAt(zoom * 1.2));
   addButton(controls, 'Fit diagram', 'Fit', fit);
   addButton(controls, 'Download board', '↓ JSON', download);
@@ -138,8 +142,12 @@ export function createWhiteboardView(host) {
     },
     /** @param {import('yjs').Doc} doc */
     bind(doc) {
-      const current = bindWhiteboard(doc, render);
+      const current = bindWhiteboard(doc, () => {
+        visibleAnchors = null;
+        render();
+      });
       binding = current;
+      visibleAnchors = null;
       render();
       const result = { scope: current.scope, destroy() {
         current.destroy();
@@ -179,6 +187,7 @@ export function createWhiteboardView(host) {
     for (const [key, button] of toolButtons) button.setAttribute('aria-pressed', String(key === tool));
     svg.dataset.tool = tool;
     snapMarker.setAttribute('display', 'none');
+    renderAnchors();
   }
   function storedShapes() {
     return binding ? [...binding.scope.values()].filter(isShape) : [];
@@ -228,17 +237,37 @@ export function createWhiteboardView(host) {
   }
   /** @param {{x: number, y: number}} point */
   function world(point) { return { x: (point.x - offset.x) / zoom, y: (point.y - offset.y) / zoom }; }
+  function renderAnchors() {
+    const choosing = binding && !api.readOnly && (isArrow(tool) ||
+      (gesture?.mode.startsWith('resize') && isArrow(gesture.draft?.type)));
+    if (!choosing) {
+      anchorsLayer.replaceChildren();
+      visibleAnchors = null;
+      snapMarker.setAttribute('display', 'none');
+      return;
+    }
+    // Positions change with the document, not with each drag event.
+    if (!visibleAnchors) {
+      visibleAnchors = anchorPoints(storedShapes());
+      anchorsLayer.replaceChildren();
+      for (const p of visibleAnchors) anchorsLayer.append(node('circle', { cx: p.x, cy: p.y, r: 3.5 / zoom }));
+    }
+    anchorsLayer.setAttribute('transform', `translate(${offset.x} ${offset.y}) scale(${zoom})`);
+  }
   /** @param {{x:number,y:number}} point */
   function showSnap(point) {
-    const candidates = storedShapes();
-    const anchor = nearestAnchor(candidates, point, 18 / zoom);
-    if (anchor) {
-      const p = port(candidates.find(s => s.id === anchor.target), anchor.side);
-      snapMarker.setAttribute('cx', String(p.x * zoom + offset.x));
-      snapMarker.setAttribute('cy', String(p.y * zoom + offset.y));
+    let closest;
+    let radius = 18 / zoom;
+    for (const p of visibleAnchors ?? []) {
+      const distance = Math.hypot(p.x - point.x, p.y - point.y);
+      if (distance <= radius) { closest = p; radius = distance; }
     }
-    snapMarker.setAttribute('display', anchor ? 'inline' : 'none');
-    return anchor;
+    if (closest) {
+      snapMarker.setAttribute('cx', String(closest.x * zoom + offset.x));
+      snapMarker.setAttribute('cy', String(closest.y * zoom + offset.y));
+    }
+    snapMarker.setAttribute('display', closest ? 'inline' : 'none');
+    return closest?.anchor;
   }
   /** @param {{point: {x: number, y: number}, element: SVGElement}} cursor */
   function positionCursor(cursor) {
@@ -248,6 +277,7 @@ export function createWhiteboardView(host) {
   function zoomAt(value, point = { x: svg.clientWidth / 2, y: svg.clientHeight / 2 }) {
     cancelText();
     const before = world(point);
+    visibleAnchors = null;
     zoom = Math.max(0.1, Math.min(4, value));
     offset = { x: point.x - before.x * zoom, y: point.y - before.y * zoom };
     render();
@@ -259,12 +289,14 @@ export function createWhiteboardView(host) {
     const y = Math.min(...all.map((s) => s.y));
     const width = Math.max(...all.map((s) => s.x + s.width)) - x;
     const height = Math.max(...all.map((s) => s.y + s.height)) - y;
+    visibleAnchors = null;
     zoom = Math.max(0.1, Math.min(2, (svg.clientWidth - 120) / Math.max(1, width), (svg.clientHeight - 160) / Math.max(1, height)));
     offset = { x: (svg.clientWidth - width * zoom) / 2 - x * zoom, y: (svg.clientHeight - height * zoom) / 2 - y * zoom };
     cancelText();
     render();
   }
   function render() {
+    renderAnchors();
     layer.replaceChildren();
     layer.setAttribute('transform', `translate(${offset.x} ${offset.y}) scale(${zoom})`);
     const draft = gesture?.draft;

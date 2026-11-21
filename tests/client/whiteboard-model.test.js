@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
-import { bounds, isShape, normalizeShape, bindWhiteboard, shapeTypes } from '../../src/SealCode/wwwroot/whiteboard-model.js';
+import { anchorPoints, resolveArrow, bounds, isShape, normalizeShape, bindWhiteboard, shapeTypes } from '../../src/SealCode/wwwroot/whiteboard-model.js';
 import { compactCheckpoint } from '../../src/SealCode/wwwroot/compact-checkpoint.js';
 import { BoundedUndoManager } from '../../src/SealCode/wwwroot/bounded-undo-manager.js';
 import { YjsSession } from '../../src/SealCode/wwwroot/yjs-session.js';
@@ -69,4 +69,24 @@ test('workspace binding initializes without Monaco and merges through the normal
   assert.equal(current.scope.has('one'), false);
   session.disposeYjs();
   remote.destroy();
+});
+
+test('anchors subdivide each side independently and keep attached fractions after shrinking', () => {
+  const block = { ...shape(), x: 0, y: 0, width: 160, height: 100 };
+  const top = s => anchorPoints([s]).filter(p => p.anchor.side === 'top');
+  assert.deepEqual(top({ ...block, width: 159 }).map(p => p.x), [79.5]);
+  assert.deepEqual(top(block).map(p => p.x), [40, 80, 120]);
+  assert.equal(top({ ...block, width: 320 }).length, 7);
+  assert.equal(anchorPoints([block]).filter(p => p.anchor.side === 'left').length, 1);
+  for (const type of ['rectangle', 'database', 'diamond', 'ellipse']) {
+    const target = { ...block, type };
+    const p = top(target)[0];
+    const arrow = { ...shape('a', 'arrow'), endAnchor: p.anchor };
+    const end = resolveArrow(arrow, () => target);
+    assert.equal(end.x + end.width, p.x);
+    assert.ok(Math.abs(end.y + end.height - p.y) < 1e-10);
+    if (type !== 'rectangle') assert.ok(p.y > 0 && p.y < 50);
+    const shrunk = resolveArrow(arrow, () => ({ ...target, width: 80 }));
+    assert.ok(Math.abs(shrunk.x + shrunk.width - p.x / 2) < 1e-10);
+  }
 });

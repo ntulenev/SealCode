@@ -670,9 +670,13 @@ test('arrow endpoint handles detach independently and partial copies keep visibl
     f.pointer('pointerdown', 260, 190, f.shapeElement(arrow.id));
     f.pointer('pointerup', 260, 190);
     const handle = f.find(el => el.attributes['data-start'] && el.attributes['data-resize'] === arrow.id);
+    const anchors = f.find(el => el.attributes.class === 'board-anchors');
+    assert.equal(anchors.children.length, 0);
     f.pointer('pointerdown', 220, 190, handle);
+    assert.equal(anchors.children.length, 4);
     f.pointer('pointermove', 245, 260);
     f.pointer('pointerup', 245, 260);
+    assert.equal(anchors.children.length, 0);
     assert.equal(f.map.get(arrow.id).startAnchor, undefined);
     assert.equal(f.map.get(arrow.id).x, 245);
     const end = f.find(el => el.attributes['data-resize'] === arrow.id && !el.attributes['data-start']);

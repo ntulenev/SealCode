@@ -196,9 +196,11 @@ including with non-Latin layouts; text fields retain native editing shortcuts.
 
 - Tools: **V** select, **H** pan, **R** rectangle, **A** arrow, **B** bidirectional arrow, **L** line,
   **T** text, **D** database, **Q** queue, **O** ellipse, **M** diamond.
-- With the **Arrow** or **Bidirectional arrow** tool, start or finish a drag near the midpoint
-  of a block's side. A dot marks the snap point. Each attached end follows its block during
-  moves and resizes. Select the arrow and drag either endpoint handle to another side or
+- With the **Arrow** or **Bidirectional arrow** tool, available anchors appear on every block. Start or finish
+  a drag near a dot to attach the arrow. The nearest dot fills in. Anchors also appear when
+  dragging either endpoint of a selected arrow. Each side starts with one midpoint, gains
+  two more anchors at 160 board units and subdivides again at 320. Zooming keeps the same
+  choices. Attached ends follow the block and keep their relative position even if it shrinks. Select the arrow and drag either endpoint handle to another side or
   onto empty canvas to detach it. Straight lines and arrows drawn on empty canvas stay free.
 - Copy/paste or duplicate a selection containing blocks and arrows to keep the connections
   between their copies, including across whiteboards. If you copy only the arrow, its ends
