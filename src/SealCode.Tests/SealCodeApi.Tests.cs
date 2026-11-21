@@ -304,6 +304,7 @@ public sealed partial class SealCodeApiTests(SealCodeApiTests.SealCodeAppFactory
         ownPermission.GetProperty("CanDelete").GetBoolean().Should().BeTrue();
         var otherPermission = await client.GetFromJsonAsync<JsonElement>($"/room/{otherId}/permissions");
         otherPermission.GetProperty("CanDelete").GetBoolean().Should().BeFalse();
+        otherPermission.GetProperty("CanExportBoardImage").GetBoolean().Should().BeTrue();
         using var missingPermission = await client.GetAsync($"/admin/rooms/{RoomId.New().Value}");
         missingPermission.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -449,6 +450,7 @@ public sealed partial class SealCodeApiTests(SealCodeApiTests.SealCodeAppFactory
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         var permission = await response.Content.ReadFromJsonAsync<JsonElement>();
         permission.GetProperty("CanDelete").GetBoolean().Should().BeFalse();
+        permission.GetProperty("CanExportBoardImage").GetBoolean().Should().BeFalse();
     }
 
     [Fact(DisplayName = "POST /admin/rooms returns unauthorized without cookie")]

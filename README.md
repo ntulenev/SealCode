@@ -196,6 +196,16 @@ including with non-Latin layouts; text fields retain native editing shortcuts.
 
 - Tools: **V** select, **H** pan, **R** rectangle, **A** arrow, **B** bidirectional arrow, **L** line,
   **T** text, **D** database, **Q** queue, **O** ellipse, **M** diamond.
+- With the **Arrow** or **Bidirectional arrow** tool, available anchors appear on every block. Start or finish
+  a drag near a dot to attach the arrow. The nearest dot fills in. Anchors also appear when
+  dragging either endpoint of a selected arrow. Each side starts with one midpoint, gains
+  two more anchors at 160 board units and subdivides again at 320. Zooming keeps the same
+  choices. Attached ends follow the block and keep their relative position even if it shrinks. Select the arrow and drag either endpoint handle to another side or
+  onto empty canvas to detach it. Straight lines and arrows drawn on empty canvas stay free.
+- Copy/paste or duplicate a selection containing blocks and arrows to keep the connections
+  between their copies, including across whiteboards. If you copy only the arrow, its ends
+  stay at their visible positions (plus the paste offset). Deleting a block releases its
+  attached ends in place. Try moving the Orders API in the public demo to see it in action.
 - Pan with Space+drag, middle-button drag, the Pan tool or wheel/trackpad scrolling.
   Zoom with Ctrl/Cmd+wheel or the zoom buttons; **Fit** frames the diagram.
 - Delete/Backspace removes the selection; Ctrl/Cmd+D duplicates it.
@@ -213,6 +223,11 @@ including with non-Latin layouts; text fields retain native editing shortcuts.
   Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (or Ctrl/Cmd+Y) undo/redo your own changes.
 - **Download board** exports the current local diagram as JSON, including changes
   that could not be sent. Import is not currently supported.
+- Signed-in admins can choose **↓ PNG** next to **↓ JSON** to save the current canvas view.
+  Pan and zoom to frame the image. The PNG uses the board's theme and grid, clips shapes
+  at the viewport edges and leaves out editing controls, selection handles and cursors.
+  The filename includes the local export date and time, for example
+  `sealcode-whiteboard_2026-11-21_14-35-08.png`.
 
 The board uses local SVG rendering and the existing Yjs journal/checkpoint and
 reconnect protocol. Separate elements merge independently; concurrent changes to

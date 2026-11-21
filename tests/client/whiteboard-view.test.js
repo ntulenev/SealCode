@@ -650,3 +650,44 @@ test('oversized board selections preserve the clipboard and explain both limits'
     }
   } finally { f.binding.destroy(); f.doc.destroy(); }
 });
+
+test('arrow endpoint handles detach independently and partial copies keep visible geometry', () => {
+  const f = fixture();
+  try {
+    const block = f.draw('rectangle', 100, 80);
+    f.tool('bidirectional-arrow');
+    f.pointer('pointerdown', 200, 190);
+    f.pointer('pointermove', 300, 190);
+    f.pointer('pointerup', 300, 190);
+    const arrow = [...f.map.values()].at(-1);
+    assert.deepEqual(arrow.startAnchor, { target: block.id, side: 'right' });
+    f.map.set(block.id, { ...block, x: 120 });
+    f.host.fire('keydown', { ctrlKey: true, key: 'd' });
+    const copy = [...f.map.values()].at(-1);
+    assert.equal(copy.startAnchor, undefined);
+    assert.equal(copy.x, 244);
+    assert.equal(copy.width, 80);
+    f.pointer('pointerdown', 260, 190, f.shapeElement(arrow.id));
+    f.pointer('pointerup', 260, 190);
+    const handle = f.find(el => el.attributes['data-start'] && el.attributes['data-resize'] === arrow.id);
+    const anchors = f.find(el => el.attributes.class === 'board-anchors');
+    assert.equal(anchors.children.length, 0);
+    f.pointer('pointerdown', 220, 190, handle);
+    assert.equal(anchors.children.length, 4);
+    f.pointer('pointermove', 245, 260);
+    f.pointer('pointerup', 245, 260);
+    assert.equal(anchors.children.length, 0);
+    assert.equal(f.map.get(arrow.id).startAnchor, undefined);
+    assert.equal(f.map.get(arrow.id).x, 245);
+    const end = f.find(el => el.attributes['data-resize'] === arrow.id && !el.attributes['data-start']);
+    f.pointer('pointerdown', 300, 190, end);
+    f.pointer('pointermove', 220, 190);
+    f.pointer('pointerup', 220, 190);
+    assert.deepEqual(f.map.get(arrow.id).endAnchor, { target: block.id, side: 'right' });
+    f.pointer('pointerdown', 170, 190, f.shapeElement(block.id));
+    f.pointer('pointerup', 170, 190);
+    f.host.fire('keydown', { key: 'Delete' });
+    assert.equal(f.map.get(arrow.id).endAnchor, undefined);
+    assert.equal(f.map.get(arrow.id).x + f.map.get(arrow.id).width, 220);
+  } finally { f.binding.destroy(); f.doc.destroy(); }
+});

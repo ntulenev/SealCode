@@ -59,9 +59,9 @@ internal static class EndpointRouteBuilderExtensions
         {
             context.Response.Headers.CacheControl = "no-store";
             // Guests need a normal response when deciding whether to show admin controls.
-            var canDelete = adminUserManager.TryGetAdminUser(out var adminUser)
-                && roomManager.CanDelete(roomId, adminUser) == true;
-            return Results.Json(new { CanDelete = canDelete });
+            var isAdmin = adminUserManager.TryGetAdminUser(out var adminUser);
+            var canDelete = isAdmin && roomManager.CanDelete(roomId, adminUser) == true;
+            return Results.Json(new { CanDelete = canDelete, CanExportBoardImage = isAdmin });
         });
 
         _ = app.MapGet("/health", () => Results.Ok("ok"));
