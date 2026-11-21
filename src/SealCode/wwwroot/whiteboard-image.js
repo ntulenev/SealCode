@@ -1,6 +1,14 @@
+/** @param {Date} time */
+function imageFilename(time) {
+  const pad = (/** @type {number} */ value) => String(value).padStart(2, '0');
+  const date = [time.getFullYear(), pad(time.getMonth() + 1), pad(time.getDate())].join('-');
+  const clock = [time.getHours(), time.getMinutes(), time.getSeconds()].map(pad).join('-');
+  return `sealcode-whiteboard_${date}_${clock}.png`;
+}
+
 /** Download the diagram as framed in this tab, using the live SVG geometry and theme.
- * @param {SVGSVGElement} svg */
-async function downloadViewport(svg) {
+ * @param {SVGSVGElement} svg @param {string} filename */
+async function downloadViewport(svg, filename) {
   const width = svg.clientWidth;
   const height = svg.clientHeight;
   const snapshot = /** @type {SVGSVGElement} */ (svg.cloneNode(false));
@@ -43,7 +51,7 @@ async function downloadViewport(svg) {
   try {
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'sealcode-whiteboard.png';
+    link.download = filename;
     link.click();
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -76,7 +84,7 @@ export async function mountBoardImageExport(host, roomId) {
         status.textContent = 'Sign in as an admin to download a PNG.';
         return;
       }
-      await downloadViewport(host.querySelector('.board-canvas'));
+      await downloadViewport(host.querySelector('.board-canvas'), imageFilename(new Date()));
     } catch {
       status.textContent = 'Could not download the board image. Try again.';
     } finally {

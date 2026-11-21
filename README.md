@@ -226,6 +226,8 @@ including with non-Latin layouts; text fields retain native editing shortcuts.
 - Signed-in admins can choose **↓ PNG** next to **↓ JSON** to save the current canvas view.
   Pan and zoom to frame the image. The PNG uses the board's theme and grid, clips shapes
   at the viewport edges and leaves out editing controls, selection handles and cursors.
+  The filename includes the local export date and time, for example
+  `sealcode-whiteboard_2026-11-21_14-35-08.png`.
 
 The board uses local SVG rendering and the existing Yjs journal/checkpoint and
 reconnect protocol. Separate elements merge independently; concurrent changes to

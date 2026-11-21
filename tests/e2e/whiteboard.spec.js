@@ -260,10 +260,12 @@ test('only admins can export the framed whiteboard as a themed PNG', async ({ pa
     const rect = await page.locator('.board-fill').boundingBox();
     const viewport = await board.boundingBox();
     const y = Math.round(rect.y - viewport.y + rect.height / 2);
+    const localTime = await page.evaluate(() => new Date(2026, 10, 21, 14, 35, 8).getTime());
+    await page.clock.setFixedTime(new Date(localTime));
     const waiting = page.waitForEvent('download');
     await page.getByRole('button', { name: label }).click();
     const download = await waiting;
-    expect(download.suggestedFilename()).toBe('sealcode-whiteboard.png');
+    expect(download.suggestedFilename()).toBe('sealcode-whiteboard_2026-11-21_14-35-08.png');
     const png = await readFile(await download.path());
     const pixels = await board.evaluate(async (svg, { base64, y }) => {
       const image = new Image();
