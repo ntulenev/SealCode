@@ -44,11 +44,14 @@ export function createWhiteboardView(host) {
   let textEditor = null;
   let cancelText = () => {};
 
+  const toolStrip = document.createElement('div');
+  toolStrip.className = 'board-tool-strip';
+  host.append(toolStrip);
   const toolbar = document.createElement('div');
   toolbar.className = 'board-toolbar';
   toolbar.setAttribute('role', 'toolbar');
   toolbar.setAttribute('aria-label', 'Drawing tools');
-  host.append(toolbar);
+  toolStrip.append(toolbar);
   const svg = /** @type {SVGSVGElement} */ (node('svg', { tabindex: '0', role: 'application', 'aria-label': 'Whiteboard canvas. Select a tool to draw; Space and drag to pan.' }));
   svg.classList.add('board-canvas');
   const layer = node('g');
@@ -73,7 +76,7 @@ export function createWhiteboardView(host) {
   const controls = document.createElement('div');
   controls.className = 'board-controls';
   controls.setAttribute('aria-label', 'Whiteboard actions');
-  host.append(controls);
+  toolStrip.append(controls);
   /** @type {Map<string, HTMLButtonElement>} */
   const toolButtons = new Map();
   for (const [name, label, key, icon] of tools) {
