@@ -163,6 +163,63 @@ test('participant cursors show names and stable colors in board coordinates acro
   await expect(cursor).toHaveCount(0);
 });
 
+test('wide view keeps drawing and cursors aligned across different screens', async ({ whiteboard }, testInfo) => {
+  const { alice, bob } = whiteboard;
+  await alice.setViewportSize({ width: 1920, height: 1080 });
+  await bob.setViewportSize({ width: 1024, height: 768 });
+  await whiteboard.join();
+  const toggle = alice.getByRole('button', { name: 'Wide view' });
+  const canvas = alice.locator('.board-canvas');
+  const standard = await canvas.boundingBox();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(bob.getByRole('button', { name: 'Wide view' })).toHaveAttribute('aria-pressed', 'false');
+  const wide = await canvas.boundingBox();
+  expect(wide.x).toBe(0);
+  expect(wide.width).toBe(1920);
+  expect(wide.y).toBeLessThan(60);
+  expect(wide.y + wide.height).toBe(1080);
+  const tools = await alice.locator('.board-toolbar').boundingBox();
+  const actions = await alice.locator('.board-controls').boundingBox();
+  expect(actions.y).toBe(tools.y);
+  expect(actions.x).toBeGreaterThanOrEqual(tools.x + tools.width);
+
+  await draw(alice, 'rectangle', 240, 200, 160, 100);
+  const id = await alice.locator('[data-shape-id]').getAttribute('data-shape-id');
+  await expect(shape(bob, id)).toBeVisible();
+  await bob.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await bob.locator('.board-canvas').dispatchEvent('wheel', { deltaX: 30, deltaY: 20 });
+  await alice.bringToFront();
+  await alice.mouse.move(wide.x + 320, wide.y + 250);
+  const rect = await shape(bob, id).locator('.board-fill').evaluate(el => el.getBoundingClientRect().toJSON());
+  expect(rect.width).toBeCloseTo(192, 1);
+  expect(rect.height).toBeCloseTo(120, 1);
+  const cursor = bob.locator('[data-cursor-name="Alice"]');
+  await expect(cursor).toBeVisible();
+  await expect.poll(() => cursor.evaluate(el => {
+    const { e, f } = el.getScreenCTM();
+    return [Math.round(e), Math.round(f)];
+  })).toEqual([Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)]);
+  await move(bob, id, 60, 36);
+  await expect.poll(() => rectangle(alice, id)).toEqual({ x: 290, y: 230, width: 160, height: 100 });
+  await resize(alice, id, 40, 20);
+  await expect.poll(() => rectangle(bob, id)).toEqual({ x: 290, y: 230, width: 200, height: 120 });
+  await alice.screenshot({ path: testInfo.outputPath('wide-desktop.png') });
+
+  await alice.setViewportSize({ width: 375, height: 667 });
+  await alice.locator('.site-header [data-theme-toggle]').click();
+  expect(await canvas.boundingBox()).toMatchObject({ x: 0, width: 375 });
+  expect(await alice.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await alice.getByRole('button', { name: 'Fit diagram' }).click();
+  await expect(shape(alice, id)).toBeInViewport();
+  await alice.screenshot({ path: testInfo.outputPath('wide-mobile.png') });
+  await alice.setViewportSize({ width: 1920, height: 1080 });
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await canvas.boundingBox()).toEqual(standard);
+  await expectScene([bob], await scene(alice));
+});
+
 test('participant cursors clear on connection loss and resume after rejoining', async ({ whiteboard }) => {
   const { alice, bob } = whiteboard;
   await whiteboard.join();
