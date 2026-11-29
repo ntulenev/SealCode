@@ -92,7 +92,7 @@ test('admin deletes a joined room without opening the admin page', async ({ page
       { timeout: 10000 }
     );
     await guest.locator('#joinBtn').click();
-    expect(await (await denied).json()).toEqual({ CanDelete: false });
+    expect(await (await denied).json()).toEqual({ CanDelete: false, CanExportBoardImage: false });
     await expect(guest.locator('#joinOverlay')).toHaveClass(/hidden/);
     await expect(guest.locator('#deleteRoom')).toBeHidden();
 
