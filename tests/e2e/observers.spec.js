@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { csrf } from './admin-token.js';
+import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 
 async function setup(browser, isolatedHost, kind = 'code', observerSettings = {}, withGuestLink = true, extraSettings = {}) {
   const { baseURL } = await isolatedHost({ ConnectionStrings: { SealCode: '' }, Observers: { Enabled: true, ...observerSettings }, ...extraSettings });
@@ -115,6 +116,106 @@ test('whiteboard guest receives shapes and can pan without drawing or editing la
     await expect(guest.locator('[data-shape-id]')).toHaveCount(1);
     await expect(editor.locator('[data-shape-id]')).toHaveCount(1);
   } finally { await guests.close(); await owner.close(); }
+});
+
+test('full whiteboard fits editors and read-only guests on desktop and mobile', async ({ browser, isolatedHost }, testInfo) => {
+  test.setTimeout(120_000);
+  const { owner, guests, editor, guest, id, link, baseURL } = await setup(browser, isolatedHost, 'whiteboard');
+  const observers = [];
+  try {
+    const names = ['Anastasia Konstantinova', 'Christopher Montgomery', 'Marianna Alexandrovna', 'AlexandriaMontgomery'.repeat(3) + 'Rose'];
+    for (const name of names) {
+      const page = await guests.newPage();
+      await page.goto(`/room/${id}`);
+      await page.locator('#displayNameInput').fill(name);
+      await page.locator('#joinBtn').click();
+      await expect(page.locator('#connectionStatus')).toHaveText('connected');
+    }
+    await guest.goto(link);
+    await expect(guest.locator('#watchStatus')).toHaveText('Live · Read only');
+    // The other 19 guests use the real observer hub without launching extra renderers.
+    const capability = new URL(link, baseURL).hash.slice(1);
+    for (let i = 1; i < 20; i++) {
+      const viewer = new HubConnectionBuilder().withUrl(baseURL + '/observerHub').configureLogging(LogLevel.None).build();
+      observers.push(viewer);
+      viewer.on('ObserverMessage', () => {});
+      await viewer.start();
+      await viewer.invoke('JoinObserver', capability);
+    }
+    await editor.locator('[data-tool="rectangle"]').click();
+    const board = await editor.locator('.board-canvas').boundingBox();
+    await editor.mouse.move(board.x + 110, board.y + 120);
+    await editor.mouse.down();
+    await editor.mouse.move(board.x + 270, board.y + 200);
+    await editor.mouse.up();
+    await editor.keyboard.press('Enter');
+    const label = editor.getByRole('textbox', { name: 'Element label' });
+    await label.fill('Orders API');
+    await label.press('Enter');
+    await expect(guest.locator('[data-shape-id]')).toHaveText('Orders API');
+    await expect(guest.locator('rect.board-fill')).toHaveAttribute('height', '80');
+
+    const screens = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }, { width: 375, height: 667 }];
+    for (const page of [editor, guest]) {
+      const role = page === editor ? 'editor' : 'guest';
+      await expect(page.locator('#observerCount')).toHaveText('👁 20');
+      await expect(page.locator('#participantsList li')).toHaveCount(5);
+      for (const screen of screens) {
+        await page.setViewportSize(screen);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width);
+        if (screen.width === 375)
+          await page.screenshot({ path: testInfo.outputPath(`${role}-standard-mobile.png`), fullPage: true });
+      }
+      await page.getByRole('button', { name: 'Wide view' }).click();
+      for (const screen of screens) {
+        await page.setViewportSize(screen);
+        const canvas = await page.locator('.board-canvas').boundingBox();
+        expect(canvas.x).toBe(0);
+        expect(canvas.width).toBe(screen.width);
+        expect(canvas.y + canvas.height).toBe(screen.height);
+        expect(canvas.y).toBeLessThan(screen.width >= 1920 ? 60 : screen.height / 3);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width);
+        await expect(page.locator('#observerCount')).toBeInViewport({ ratio: 1 });
+        if (screen.width >= 1280)
+          expect(await page.locator('.board-tool-strip').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        const roster = page.locator('#participantsList');
+        if (screen.width === 1920) {
+          expect(await roster.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        } else if (screen.width === 375) {
+          await roster.locator('li').last().scrollIntoViewIfNeeded();
+          await expect(roster.locator('li').last()).toBeInViewport({ ratio: 0.99 });
+          await roster.locator('li').first().scrollIntoViewIfNeeded();
+          if (page === guest) await page.locator('[data-theme-toggle]').click();
+        }
+        await page.screenshot({ path: testInfo.outputPath(`${role}-${screen.width}.png`) });
+        if (page === editor) {
+          const summary = page.locator('.observer-link summary');
+          await summary.click();
+          for (const name of ['Copy link', 'Disable guest access']) {
+            await page.getByRole('button', { name }).click({ trial: true });
+            await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+          }
+          if (screen.width === 375) await page.screenshot({
+            path: testInfo.outputPath('editor-mobile-guest-link.png'),
+            mask: [page.getByRole('textbox', { name: 'Read-only guest link' })]
+          });
+          await summary.click();
+        }
+      }
+    }
+    await expect(guest.locator('[data-tool="rectangle"]')).toBeDisabled();
+    await expect(guest.locator('[data-tool="pan"]')).toBeEnabled();
+    await editor.locator('[data-tool="rectangle"]').click();
+    const canvas = await editor.locator('.board-canvas').boundingBox();
+    await editor.mouse.move(100, canvas.y + 100);
+    await editor.mouse.down();
+    await editor.mouse.move(220, canvas.y + 180); await editor.mouse.up();
+    await expect(guest.locator('[data-shape-id] rect.board-fill[width="120"]')).toHaveCount(1);
+  } finally {
+    await Promise.all(observers.map(viewer => viewer.stop()));
+    await guests.close();
+    await owner.close();
+  }
 });
 
 test('guest link buttons follow creation, reload and revocation without copying an empty link', async ({ browser, isolatedHost }) => {

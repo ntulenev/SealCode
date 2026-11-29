@@ -1,6 +1,6 @@
 import * as signalR from '@microsoft/signalr';
 import * as Y from 'yjs';
-import { createWhiteboardView } from './whiteboard-view.js';
+import { bindWideView, createWhiteboardView } from './whiteboard-view.js';
 import { createObserverApplication, observerRetryDelay } from './observer-application.js';
 
 const connection = new signalR.HubConnectionBuilder().withUrl('/observerHub')
@@ -18,5 +18,6 @@ async function loadMonaco() {
   return import('monaco-editor');
 }
 
+bindWideView(document.getElementById('wideView'));
 createObserverApplication({ window, document, connection, Y, createWhiteboardView,
   loadMonaco, connectedState: signalR.HubConnectionState.Connected });

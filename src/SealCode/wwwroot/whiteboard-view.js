@@ -15,6 +15,15 @@ const tools = [
   ['ellipse', 'Ellipse', 'O', '○'], ['diamond', 'Diamond', 'M', '◇']
 ];
 
+/** @param {HTMLElement} button */
+export function bindWideView(button) {
+  button.addEventListener('click', () => {
+    const expanded = button.ownerDocument.body.classList.toggle('board-wide');
+    button.setAttribute('aria-pressed', String(expanded));
+    button.title = expanded ? 'Restore standard whiteboard view' : 'Expand whiteboard to window width';
+  });
+}
+
 /** A dependency-free SVG workspace; only committed gestures enter the shared CRDT.
  * @param {HTMLElement} host */
 export function createWhiteboardView(host) {
@@ -67,7 +76,8 @@ export function createWhiteboardView(host) {
   host.append(svg);
   const hint = document.createElement('p');
   hint.className = 'board-hint';
-  hint.textContent = 'Drag empty canvas to select · Ctrl+click to add/remove · Drag selection to move · Ctrl+A to select all · Ctrl+C / Ctrl+V to copy / paste · Space + drag to pan · Ctrl + wheel to zoom';
+  const editHint = 'Drag empty canvas to select · Ctrl+click to add/remove · Drag selection to move · Ctrl+A to select all · Ctrl+C / Ctrl+V to copy / paste · Space + drag to pan · Ctrl + wheel to zoom';
+  hint.textContent = editHint;
   host.append(hint);
   const clipboardStatus = document.createElement('p');
   clipboardStatus.className = 'board-clipboard-status';
@@ -140,6 +150,7 @@ export function createWhiteboardView(host) {
     /** @param {boolean} value */
     setReadOnly(value) {
       api.readOnly = value;
+      hint.textContent = value ? 'Space + drag to pan · Ctrl + wheel to zoom' : editHint;
       if (value) { pointer = null; gesture = null; cancelText(); }
       render();
     },
@@ -394,7 +405,8 @@ export function createWhiteboardView(host) {
     const resize = target.getAttribute('data-resize');
     const pan = event.button === 1 || space || tool === 'pan';
     if (api.readOnly && !pan) return;
-    svg.focus();
+    // Scrolling a partially visible canvas here would change the origin during the drag.
+    svg.focus({ preventScroll: true });
     event.preventDefault();
     svg.setPointerCapture(event.pointerId);
     gesture = { start, mode: pan ? 'pan' : tool, pointerId: event.pointerId, offset: { ...offset } };

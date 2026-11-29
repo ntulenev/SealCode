@@ -108,13 +108,15 @@ export function createObserverApplication({ window, document, connection, Y, cre
   function metadata(message) {
     if (message.MetadataRevision >= metadataRevision) {
       metadataRevision = message.MetadataRevision;
-      element('watchLanguage').textContent = message.Language;
+      element('watchLanguage').textContent = board ? 'Whiteboard' : message.Language;
       if (model) monaco.editor.setModelLanguage(model, message.Language);
     }
     if (message.PresenceRevision >= presenceRevision) {
       presenceRevision = message.PresenceRevision;
       element('participantsList').replaceChildren(...message.Users.map(name => {
-        const item = document.createElement('li'); item.textContent = name; return item;
+        const item = document.createElement('li');
+        item.textContent = item.title = name;
+        return item;
       }));
     }
     if ('ObserverCount' in message) setCount(message.ObserverCount, message.ObserverRevision);
@@ -139,6 +141,7 @@ export function createObserverApplication({ window, document, connection, Y, cre
       metadataRevision = presenceRevision = -1;
       element('roomName').textContent = message.Name;
       if (message.Kind === 'whiteboard') {
+        element('wideView').classList.remove('hidden');
         element('watchEditor').classList.add('hidden');
         const host = element('whiteboard');
         host.classList.remove('hidden');

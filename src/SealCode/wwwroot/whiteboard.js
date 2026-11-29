@@ -1,7 +1,7 @@
 import { mountBoardImageExport } from './whiteboard-image.js';
 import { createRoomApplication } from './room-application.js';
 import { mountObserverLink } from './observer-link.js';
-import { createWhiteboardView } from './whiteboard-view.js';
+import { bindWideView, createWhiteboardView } from './whiteboard-view.js';
 import * as signalR from '@microsoft/signalr';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
@@ -23,12 +23,7 @@ const pathSegments = new URL(window.location.href).pathname.split('/').filter(Bo
 const roomId = pathSegments[pathSegments.length - 1] ?? '';
 void mountObserverLink({ document, roomId, fetch, window }).catch(() => {});
 const boardHost = document.getElementById('whiteboard');
-const wideView = document.getElementById('wideView');
-wideView.addEventListener('click', () => {
-  const expanded = document.body.classList.toggle('board-wide');
-  wideView.setAttribute('aria-pressed', String(expanded));
-  wideView.title = expanded ? 'Restore standard whiteboard view' : 'Expand whiteboard to window width';
-});
+bindWideView(document.getElementById('wideView'));
 const board = createWhiteboardView(boardHost);
 void mountBoardImageExport(boardHost, roomId);
 createRoomApplication({
